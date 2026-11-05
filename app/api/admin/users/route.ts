@@ -4,6 +4,7 @@ import {
   buildMembershipRows,
   parseStringArray,
   validateUserAccess,
+  viewOnlyMdaIds,
 } from "@/lib/admin/user-access";
 import type { AdminUserRecord } from "@/lib/admin/users";
 import {
@@ -25,6 +26,7 @@ type CreateUserBody = {
   mda_id?: unknown;
   funding_mda_ids?: unknown;
   expenditure_mda_ids?: unknown;
+  view_mda_ids?: unknown;
 };
 
 const ALLOWED_ROLES = ["admin", "reviewer", "mda_user", "facility_user"] as const;
@@ -189,6 +191,7 @@ export async function POST(request: Request) {
     facility_ids: parseStringArray(body.facility_ids),
     funding_mda_ids: parseStringArray(body.funding_mda_ids),
     expenditure_mda_ids: parseStringArray(body.expenditure_mda_ids),
+    view_mda_ids: parseStringArray(body.view_mda_ids),
   };
 
   if (!fullName) return badRequest("Full name is required.");
@@ -258,6 +261,7 @@ export async function POST(request: Request) {
         mda_id: access.mda_id,
         funding_mda_ids: access.funding_mda_ids,
         expenditure_mda_ids: access.expenditure_mda_ids,
+        view_mda_ids: viewOnlyMdaIds(access),
       },
       actor_id: actorId,
     })

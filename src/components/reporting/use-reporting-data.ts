@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { useAuth } from "@/components/auth/auth-provider";
+import { isAdmin, isReviewer, viewableMdaIds } from "@/lib/access";
 import {
   listExpenditureCategories,
   listFundingSources,
@@ -37,6 +39,21 @@ const INITIAL_OPTIONS: ReportFilterOptions = {
   facilities: [],
   fiscalYears: [],
 };
+
+/**
+ * The reporting scope for the signed-in user: statewide for Admins and
+ * Viewers, the user's own MDAs otherwise. Ledger tables are RLS-scoped but
+ * budgets/AOP/monthly tracking are readable statewide, so MDA users must be
+ * scoped here or their spend is set against the whole state's budget.
+ */
+export function useReportScope(): ReportScope {
+  const { profile } = useAuth();
+  return React.useMemo(() => {
+    if (!profile) return { mdaIds: [] };
+    if (isAdmin(profile) || isReviewer(profile)) return {};
+    return { mdaIds: viewableMdaIds(profile) };
+  }, [profile]);
+}
 
 /**
  * Loads the reporting dataset and filter dropdown options for the active

@@ -13,7 +13,9 @@
 export type AppRoleSlug = "admin" | "reviewer" | "mda_user" | "facility_user";
 export type MembershipRoleSlug =
   | "funding_submitter"
-  | "expenditure_submitter";
+  | "expenditure_submitter"
+  /** Read-only access to the MDA (an "MDA Viewer"). */
+  | "viewer";
 export type EntryType = "funding_entry" | "expenditure_entry";
 export type FiscalQuarter = 1 | 2 | 3 | 4;
 export type FiscalPeriod = { fiscalYear: number; quarter: FiscalQuarter };

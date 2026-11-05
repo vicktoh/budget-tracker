@@ -3,7 +3,8 @@
  * invite to set their password. Mirrors POST /api/admin/users (no explicit
  * password): auth user + profile + MDA grants + audit event + invite email.
  *
- * Health MDA staff become MDA users with the ledger grants they ticked.
+ * Health MDA staff become MDA users with the ledger grants they ticked, or
+ * MDA Viewers (read-only on their MDA) when the access answer is "View only".
  * Staff of the oversight agencies in OVERSIGHT_AGENCIES (Finance, Budget and
  * Planning, etc.) become Viewers (role "reviewer"): statewide read and comment
  * access, no entry. They are not MDAs and must not be added to the mdas table.
@@ -22,7 +23,9 @@
  *   - "Email"                          -> header containing "email"
  *   - "MDA or agency" (dropdown)       -> header containing "mda"
  *   - "Access needed" (checkboxes:     -> header containing "access"
- *     "Funding entry", "Expenditure entry"; ignored for oversight agencies.
+ *     "Funding entry", "Expenditure entry", or "View only"; ignored for
+ *     oversight agencies. An optional "Position" column is kept in the
+ *     user's metadata.
  *     Without this column, pass --default-access funding,expenditure)
  * MDA answers match an active MDA's name, abbreviation, code or
  * "ABBR — Name" label, or an OVERSIGHT_AGENCIES entry. Use --list-mdas to get
@@ -72,6 +75,10 @@ type Planned = {
   role: "mda_user" | "reviewer";
   funding: boolean;
   expenditure: boolean;
+  /** Read-only on the MDA (MDA Viewer); only when no entry access was asked for. */
+  view: boolean;
+  /** Optional "position" column (e.g. Desk Officer, Accountant), kept in user metadata. */
+  position: string | null;
   problem: string | null;
 };
 
@@ -226,6 +233,7 @@ export function plan(
   const accessCol = headers.some((h) => h.toLowerCase().includes("access"))
     ? findColumn(headers, "access")
     : null;
+  const positionCol = headers.findIndex((h) => h.toLowerCase().includes("position"));
   if (accessCol === null && defaultAccess === null) {
     throw new Error('No "access" column; pass --default-access funding,expenditure (or one of them).');
   }
@@ -239,6 +247,9 @@ export function plan(
     const both = /\bboth\b/.test(access);
     const mda = mdaLookup.get(normalize(row[mdaCol] ?? "")) ?? null;
     const agency = mda ? null : agencyLookup.get(normalize(row[mdaCol] ?? "")) ?? null;
+    const funding = !agency && (both || access.includes("fund"));
+    const expenditure = !agency && (both || access.includes("expend"));
+    const position = positionCol >= 0 ? (row[positionCol] ?? "").trim().replace(/\s+/g, " ") || null : null;
     const entry: Planned = {
       line: i + 2,
       full_name: (row[nameCol] ?? "").trim().replace(/\s+/g, " "),
@@ -248,8 +259,10 @@ export function plan(
       mda,
       agency,
       role: agency ? "reviewer" : "mda_user",
-      funding: !agency && (both || access.includes("fund")),
-      expenditure: !agency && (both || access.includes("expend")),
+      funding,
+      expenditure,
+      view: !agency && !funding && !expenditure && /\bview\b/.test(access),
+      position,
       problem: null,
     };
 
@@ -263,6 +276,7 @@ export function plan(
         facility_ids: [],
         funding_mda_ids: entry.funding ? [entry.mda!.id] : [],
         expenditure_mda_ids: entry.expenditure ? [entry.mda!.id] : [],
+        view_mda_ids: entry.view ? [entry.mda!.id] : [],
       });
     }
 
@@ -285,15 +299,18 @@ async function provision(
   const access = {
     funding_mda_ids: entry.funding && entry.mda ? [entry.mda.id] : [],
     expenditure_mda_ids: entry.expenditure && entry.mda ? [entry.mda.id] : [],
+    view_mda_ids: entry.view && entry.mda ? [entry.mda.id] : [],
   };
 
   const { data: created, error: createError } = await client.auth.admin.createUser({
     email: entry.email,
     password: `${crypto.randomUUID()}${crypto.randomUUID().toUpperCase()}`,
     email_confirm: true,
-    user_metadata: entry.agency
-      ? { full_name: entry.full_name, organisation: entry.agency }
-      : { full_name: entry.full_name },
+    user_metadata: {
+      full_name: entry.full_name,
+      ...(entry.agency ? { organisation: entry.agency } : {}),
+      ...(entry.position ? { position: entry.position } : {}),
+    },
   });
   if (createError || !created?.user) {
     return { ...entry, status: "failed", error: createError?.message ?? "Failed to create auth user." };
@@ -330,6 +347,7 @@ async function provision(
         mda_id: null,
         ...access,
         ...(entry.agency ? { organisation: entry.agency } : {}),
+        ...(entry.position ? { position: entry.position } : {}),
         source: "bulk-invite",
       },
       actor_id: actorId,
@@ -360,6 +378,7 @@ async function provision(
 
 function accessLabel(entry: Planned) {
   if (entry.role === "reviewer") return "viewer";
+  if (entry.view) return "mda-viewer";
   return [entry.funding && "funding", entry.expenditure && "expenditure"].filter(Boolean).join("+") || "-";
 }
 

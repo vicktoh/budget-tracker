@@ -15,7 +15,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { MobileNav } from "@/components/layout/mobile-nav";
 import { NotificationCenter } from "@/components/notifications/notification-center";
-import { getRoleLabel } from "@/lib/access";
+import { getProfileRoleLabel } from "@/lib/access";
 import { supabase } from "@/lib/supabase";
 import { navigationItems } from "@/components/layout/navigation";
 import type { AppProfile } from "@/lib/auth-types";
@@ -88,7 +88,7 @@ export function TopHeader({ profile }: { profile: AppProfile }) {
                   {profile.full_name || "Finance user"}
                 </span>
                 <span className="truncate text-xs text-muted-foreground">
-                  {getRoleLabel(profile.role)}
+                  {getProfileRoleLabel(profile)}
                 </span>
               </span>
               <ChevronsUpDownIcon aria-hidden="true" className="text-muted-foreground" />
@@ -96,7 +96,7 @@ export function TopHeader({ profile }: { profile: AppProfile }) {
           }
         >
           <DropdownMenuLabel>
-            {profile.full_name ?? "Account"} · {getRoleLabel(profile.role)}
+            {profile.full_name ?? "Account"} · {getProfileRoleLabel(profile)}
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => (window.location.href = "/settings")}>

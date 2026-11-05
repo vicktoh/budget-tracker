@@ -4,6 +4,7 @@ import * as React from "react";
 import {
   Building2Icon,
   ClipboardCheckIcon,
+  EyeIcon,
   LandmarkIcon,
   ReceiptIcon,
 } from "lucide-react";
@@ -261,6 +262,7 @@ export const GRANT_PICKER_ICONS = {
   funding: LandmarkIcon,
   expenditure: ReceiptIcon,
   review: ClipboardCheckIcon,
+  view: EyeIcon,
 } as const;
 
 export function MdaScopedAccessGrants({
@@ -270,6 +272,8 @@ export function MdaScopedAccessGrants({
   mdas,
   onExpenditureIdsChange,
   onFundingIdsChange,
+  onViewIdsChange,
+  viewMdaIds,
 }: {
   expenditureMdaIds: string[];
   fundingMdaIds: string[];
@@ -277,12 +281,15 @@ export function MdaScopedAccessGrants({
   mdas: ReferenceLite[];
   onExpenditureIdsChange: (ids: string[]) => void;
   onFundingIdsChange: (ids: string[]) => void;
+  onViewIdsChange: (ids: string[]) => void;
+  viewMdaIds: string[];
 }) {
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground">
         Mix funding and expenditure grants independently. A user can submit
-        entries for some MDAs and not others.
+        entries for some MDAs and not others. Desk officers get entry access;
+        other MDA staff get view-only access and appear as MDA Viewers.
       </p>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <MdaGrantPicker
@@ -304,6 +311,16 @@ export function MdaScopedAccessGrants({
           selectedIds={expenditureMdaIds}
           title="Expenditure-entry access"
           tone="expenditure"
+        />
+        <MdaGrantPicker
+          description="See the selected MDAs' dashboard, entries and reports. No data entry."
+          icon={GRANT_PICKER_ICONS.view}
+          loading={loading}
+          mdas={mdas}
+          onSelectedIdsChange={onViewIdsChange}
+          selectedIds={viewMdaIds}
+          title="View-only access"
+          tone="review"
         />
       </div>
     </div>

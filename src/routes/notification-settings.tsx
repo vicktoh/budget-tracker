@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
+import { isMdaViewer } from "@/lib/access";
 import type { AppRole } from "@/lib/auth-types";
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
@@ -20,7 +21,7 @@ type PreferenceKey = keyof NotificationPreferences;
 
 type Option = { key: PreferenceKey; title: string; description: string };
 
-function optionsFor(role: AppRole): Option[] {
+function optionsFor(role: AppRole, viewOnly: boolean): Option[] {
   const remarks: Option = {
     key: "entry_comment_emails",
     title: "Remarks on entries",
@@ -31,6 +32,8 @@ function optionsFor(role: AppRole): Option[] {
           ? "When an MDA user replies on an entry you commented on, or comments on an entry no Viewer has replied to yet."
           : "When an MDA user replies on an entry you commented on.",
   };
+  // MDA Viewers cannot enter data, so the "months with no entries" reminder is not for them.
+  if (role === "mda_user" && viewOnly) return [remarks];
   if (role === "mda_user") {
     return [
       remarks,
@@ -112,7 +115,7 @@ export function NotificationSettingsRoute() {
             <p className="text-sm text-muted-foreground">Loading…</p>
           ) : (
             <ul className="flex flex-col divide-y">
-              {optionsFor(profile.role).map((option) => (
+              {optionsFor(profile.role, isMdaViewer(profile)).map((option) => (
                 <li key={option.key} className="flex items-start justify-between gap-4 py-4 first:pt-0 last:pb-0">
                   <div className="flex min-w-0 flex-col gap-1">
                     <span className="text-sm font-medium" id={`pref-${option.key}`}>{option.title}</span>

@@ -110,8 +110,19 @@ async function loadPreferences(service: ServiceClient): Promise<Map<string, Pref
   return new Map((data ?? []).map((row: Preferences & { user_id: string }) => [row.user_id, row]));
 }
 
-async function loadMemberships(service: ServiceClient): Promise<Array<{ user_id: string; mda_id: string }>> {
-  const { data, error } = await service.from("user_mda_memberships").select("user_id, mda_id");
+/**
+ * MDA memberships. `submittersOnly` drops view-only (MDA Viewer) memberships:
+ * reminders to enter data go to the people who can enter it.
+ */
+async function loadMemberships(
+  service: ServiceClient,
+  options: { submittersOnly?: boolean } = {},
+): Promise<Array<{ user_id: string; mda_id: string }>> {
+  let query = service.from("user_mda_memberships").select("user_id, mda_id");
+  if (options.submittersOnly) {
+    query = query.in("membership_role", ["funding_submitter", "expenditure_submitter"]);
+  }
+  const { data, error } = await query;
   if (error) throw error;
   return data ?? [];
 }
@@ -167,7 +178,7 @@ export async function runMonthlyReminders({
     loadReportingDataset(service as never),
     loadDirectory(service),
     loadPreferences(service),
-    loadMemberships(service),
+    loadMemberships(service, { submittersOnly: true }),
     loadMdas(service),
   ]);
 

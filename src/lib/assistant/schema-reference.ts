@@ -19,10 +19,10 @@ User profile extending auth.users. RLS: own row, or all rows for admins.
 - role text — admin | mda_user | reviewer | facility_user (reviewer is displayed as "Viewer")
 
 ## user_mda_memberships
-Which MDAs a user may submit entries for. RLS: own rows or admin.
+Which MDAs a user may submit entries for or view (view-only "MDA Viewers"). RLS: own rows or admin.
 - user_id uuid → profiles.id
 - mda_id uuid → mdas.id
-- membership_role text — funding_submitter | expenditure_submitter
+- membership_role text — funding_submitter | expenditure_submitter | viewer (read-only)
 
 ## user_facility_assignments
 Facility-user scoping: one MDA, one or more facilities. RLS: own rows or admin.

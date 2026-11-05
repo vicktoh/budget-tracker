@@ -21,10 +21,10 @@ import { ChartCard } from "@/components/reporting/chart-card";
 import { ReportFiltersBar } from "@/components/reporting/report-filters-bar";
 import { StatCard } from "@/components/reporting/stat-card";
 import { HorizontalBarReport } from "@/components/reporting/charts/horizontal-bar-report";
-import { useReportingData } from "@/components/reporting/use-reporting-data";
+import { useReportingData, useReportScope } from "@/components/reporting/use-reporting-data";
 import { OfflineDataNotice } from "@/components/offline/offline-data-notice";
 import { useReportFilters } from "@/hooks/use-report-filters";
-import { isAdmin, isReviewer, viewableMdaIds } from "@/lib/access";
+import { canAccessRoute, isMdaViewer, isReviewer } from "@/lib/access";
 import { hasSupabaseConfig, supabase } from "@/lib/supabase";
 import {
   aggregateBudgetVsActual,
@@ -35,19 +35,19 @@ import {
   aggregateMdaReportingCoverage,
 } from "@/lib/reporting/aggregate";
 import { formatCompactNaira, formatInteger, formatNaira, formatPercent } from "@/lib/format";
-import type { ReportScope } from "@/lib/reporting/types";
 
 export function MdaDashboardRoute() {
   const auth = useAuth();
   const profile = auth.profile;
   const viewerDashboard = isReviewer(profile);
+  // MDA Viewers (and submitters on one ledger only) get the button for what they can enter.
+  const newEntryHref = canAccessRoute(profile, "/funding")
+    ? "/funding/new"
+    : canAccessRoute(profile, "/expenditure")
+      ? "/expenditure/new"
+      : null;
 
-  const scope: ReportScope = React.useMemo(() => {
-    if (!profile) return { mdaIds: [] };
-    if (isAdmin(profile) || isReviewer(profile)) return {};
-    const ids = viewableMdaIds(profile);
-    return { mdaIds: ids };
-  }, [profile]);
+  const scope = useReportScope();
 
   const { dataset, options, loading, error, cachedAt } = useReportingData(
     supabase,
@@ -130,8 +130,8 @@ export function MdaDashboardRoute() {
     <div className="flex flex-col gap-5">
       <PageHeader
         actions={
-          viewerDashboard ? null : (
-            <Link className={buttonVariants()} href="/funding/new">
+          viewerDashboard || !newEntryHref ? null : (
+            <Link className={buttonVariants()} href={newEntryHref}>
               <PlusIcon aria-hidden="true" data-icon="inline-start" />
               New entry
             </Link>
@@ -140,7 +140,9 @@ export function MdaDashboardRoute() {
         description={
           viewerDashboard
             ? "Monitor which MDAs are reporting, identify missing entry types, and compare budget execution statewide. Filters drive every signal below."
-            : "Track assigned MDA submissions and budget movement across recorded entries."
+            : isMdaViewer(profile)
+              ? "Your MDA's reported funding and spending against its budget. View only: your MDA's desk officer enters the data."
+              : "Track assigned MDA submissions and budget movement across recorded entries."
         }
         title={viewerDashboard ? "Oversight Dashboard" : "MDA Dashboard"}
       />

@@ -60,6 +60,42 @@ describe("buildMembershipRows", () => {
   });
 });
 
+describe("view-only (MDA Viewer) grants", () => {
+  it("accepts an MDA user with only view access", () => {
+    expect(
+      validateUserAccess("mda_user", {
+        funding_mda_ids: [],
+        expenditure_mda_ids: [],
+        view_mda_ids: ["mda-a"],
+        mda_id: null,
+        facility_ids: [],
+      }),
+    ).toBeNull();
+  });
+
+  it("creates viewer rows, skipping MDAs the user can already submit for", () => {
+    const rows = buildMembershipRows("user-1", "mda_user", {
+      funding_mda_ids: ["mda-a"],
+      expenditure_mda_ids: [],
+      view_mda_ids: ["mda-a", "mda-b", "mda-b"],
+    });
+    expect(rows).toEqual([
+      { user_id: "user-1", mda_id: "mda-a", membership_role: "funding_submitter" },
+      { user_id: "user-1", mda_id: "mda-b", membership_role: "viewer" },
+    ]);
+  });
+
+  it("gives statewide Viewers no per-MDA rows even if view grants are sent", () => {
+    expect(
+      buildMembershipRows("user-1", "reviewer", {
+        funding_mda_ids: [],
+        expenditure_mda_ids: [],
+        view_mda_ids: ["mda-a"],
+      }),
+    ).toHaveLength(0);
+  });
+});
+
 describe("grantsFromMemberships", () => {
   it("reconstructs grant lists from membership rows", () => {
     expect(
@@ -70,6 +106,17 @@ describe("grantsFromMemberships", () => {
     ).toEqual({
       funding_mda_ids: ["mda-a"],
       expenditure_mda_ids: ["mda-b"],
+      view_mda_ids: [],
+    });
+  });
+
+  it("reconstructs view-only grants", () => {
+    expect(
+      grantsFromMemberships([{ mda_id: "mda-c", membership_role: "viewer" }]),
+    ).toEqual({
+      funding_mda_ids: [],
+      expenditure_mda_ids: [],
+      view_mda_ids: ["mda-c"],
     });
   });
 });

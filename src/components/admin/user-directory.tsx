@@ -48,7 +48,7 @@ import {
   type AdminUserRecord,
   type InviteDelivery,
 } from "@/lib/admin/users";
-import { getRoleLabel } from "@/lib/access";
+import { getProfileRoleLabel, getRoleLabel } from "@/lib/access";
 import type { AppRole } from "@/lib/auth-types";
 import { supabase } from "@/lib/supabase";
 
@@ -138,7 +138,7 @@ export function UserDirectory({
         user.full_name,
         user.email,
         summarizeUserAccess(user),
-        getRoleLabel(user.role),
+        getProfileRoleLabel(user),
       ]
         .filter(Boolean)
         .join(" ")
@@ -257,7 +257,7 @@ export function UserDirectory({
                       </div>
                     </TableCell>
                     <TableCell>
-                      <RoleBadge role={user.role} />
+                      <RoleBadge user={user} />
                     </TableCell>
                     <TableCell>
                       <AccessSummary user={user} />
@@ -305,7 +305,8 @@ export function UserDirectory({
   );
 }
 
-function RoleBadge({ role }: { role: AppRole }) {
+function RoleBadge({ user }: { user: AdminUserRecord }) {
+  const role = user.role;
   const variant =
     role === "admin"
       ? "approved"
@@ -315,7 +316,7 @@ function RoleBadge({ role }: { role: AppRole }) {
           ? "processed"
           : "secondary";
 
-  return <Badge variant={variant}>{getRoleLabel(role)}</Badge>;
+  return <Badge variant={variant}>{getProfileRoleLabel(user)}</Badge>;
 }
 
 function AccessSummary({ user }: { user: AdminUserRecord }) {
@@ -359,8 +360,14 @@ function AccessSummary({ user }: { user: AdminUserRecord }) {
           Expenditure · {grants.expenditure_mda_ids.length}
         </Badge>
       ) : null}
+      {grants.view_mda_ids.length > 0 ? (
+        <Badge className="border-status-pending/25 bg-status-pending-bg text-status-pending">
+          View only · {grants.view_mda_ids.length}
+        </Badge>
+      ) : null}
       {grants.funding_mda_ids.length === 0 &&
-      grants.expenditure_mda_ids.length === 0 ? (
+      grants.expenditure_mda_ids.length === 0 &&
+      grants.view_mda_ids.length === 0 ? (
         <span className="text-sm text-muted-foreground">No grants</span>
       ) : null}
     </div>
@@ -402,6 +409,7 @@ function ManageUserAccessSheet({
   const [expenditureMdas, setExpenditureMdas] = React.useState(
     initialGrants.expenditure_mda_ids,
   );
+  const [viewMdas, setViewMdas] = React.useState(initialGrants.view_mda_ids);
   const [facilityIds, setFacilityIds] = React.useState(
     user.facility_assignments.map((row) => row.facility_id),
   );
@@ -437,6 +445,7 @@ function ManageUserAccessSheet({
     if (nextRole !== "mda_user") {
       setFundingMdas([]);
       setExpenditureMdas([]);
+      setViewMdas([]);
     }
   }
 
@@ -466,6 +475,7 @@ function ManageUserAccessSheet({
           facility_ids: isFacility ? facilityIds : [],
           funding_mda_ids: isMdaScoped ? fundingMdas : [],
           expenditure_mda_ids: isMdaScoped ? expenditureMdas : [],
+          view_mda_ids: isMdaScoped ? viewMdas : [],
         }),
       });
 
@@ -697,6 +707,8 @@ function ManageUserAccessSheet({
             mdas={mdas}
             onExpenditureIdsChange={setExpenditureMdas}
             onFundingIdsChange={setFundingMdas}
+            onViewIdsChange={setViewMdas}
+            viewMdaIds={viewMdas}
           />
         ) : null}
 

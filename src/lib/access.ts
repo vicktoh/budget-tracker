@@ -4,6 +4,7 @@ import type {
   FacilityAssignment,
   MdaMembership,
 } from "@/lib/auth-types";
+import { isViewOnlyGrantSet } from "@/lib/admin/user-access";
 
 export type AppRoute =
   | "/mda"
@@ -32,11 +33,11 @@ const routeRoles: Record<AppRoute, AppRole[]> = {
   "/expenditure": ["mda_user", "admin", "facility_user"],
   "/entries": ["mda_user", "reviewer", "admin", "facility_user"],
   "/admin": ["admin"],
-  "/admin/reports": ["admin", "reviewer"],
-  "/admin/reports/cso": ["admin", "reviewer"],
-  "/admin/reports/bir": ["admin", "reviewer"],
-  "/admin/reports/audit": ["admin", "reviewer"],
-  "/admin/reports/mbp": ["admin", "reviewer"],
+  "/admin/reports": ["admin", "reviewer", "mda_user"],
+  "/admin/reports/cso": ["admin", "reviewer", "mda_user"],
+  "/admin/reports/bir": ["admin", "reviewer", "mda_user"],
+  "/admin/reports/audit": ["admin", "reviewer", "mda_user"],
+  "/admin/reports/mbp": ["admin", "reviewer", "mda_user"],
   "/admin/users": ["admin"],
   "/admin/reference-data": ["admin"],
   "/admin/reference-requests": ["admin"],
@@ -142,7 +143,10 @@ export function submittableMdaIds(profile: ProfileForCapability): string[] {
   );
 }
 
-/** Every MDA ID a user has any kind of membership in. */
+/**
+ * Every MDA ID a user has any kind of membership in: submitter grants and
+ * view-only ("viewer") grants alike.
+ */
 export function viewableMdaIds(profile: ProfileForCapability): string[] {
   if (!profile) return [];
   if (isAdmin(profile)) return [];
@@ -157,7 +161,15 @@ export function viewableMdaIds(profile: ProfileForCapability): string[] {
   return Array.from(ids);
 }
 
-/** True when the profile has any MDA-scoped grant (submit and/or review). */
+/**
+ * An MDA Viewer: an MDA user whose memberships are all view-only. They see
+ * their MDA's dashboard, entries and reports but cannot enter data.
+ */
+export function isMdaViewer(profile: ProfileForCapability): boolean {
+  return !!profile && isViewOnlyGrantSet(profile.role, profile.memberships);
+}
+
+/** True when the profile has any MDA-scoped submit grant (view-only grants do not count). */
 export function hasMdaScopedGrants(profile: ProfileForCapability): boolean {
   if (!profile || isAdmin(profile) || isFacilityUser(profile)) return false;
   return (
@@ -202,7 +214,8 @@ export function canAccessRoute(
       return isMdaUser(profile) && hasMdaScopedGrants(profile);
     case "/mda":
       // Viewers have statewide oversight by role and intentionally carry no
-      // per-MDA memberships. MDA users still need at least one scoped grant.
+      // per-MDA memberships. MDA users (submitters and MDA Viewers) need at
+      // least one membership.
       return (
         isReviewer(profile) ||
         (!isFacilityUser(profile) && viewableMdaIds(profile).length > 0)
@@ -212,8 +225,12 @@ export function canAccessRoute(
     case "/admin/reports/bir":
     case "/admin/reports/audit":
     case "/admin/reports/mbp":
-      // Admins short-circuit above; reviewers (who review every MDA) may generate reports.
-      return isReviewer(profile);
+      // Admins short-circuit above; reviewers (who review every MDA) see
+      // statewide reports. MDA users see reports scoped to their memberships.
+      return (
+        isReviewer(profile) ||
+        (isMdaUser(profile) && viewableMdaIds(profile).length > 0)
+      );
     case "/reference-requests":
     case "/assistant":
     case "/settings":
@@ -232,6 +249,15 @@ export function getRoleLabel(role: AppRole) {
   };
 
   return labels[role];
+}
+
+/** Role label that tells MDA Viewers (view-only MDA users) apart from submitters. */
+export function getProfileRoleLabel(profile: {
+  role: AppRole;
+  memberships: Array<Pick<MdaMembership, "membership_role">>;
+}): string {
+  if (isViewOnlyGrantSet(profile.role, profile.memberships)) return "MDA Viewer";
+  return getRoleLabel(profile.role);
 }
 
 /** True for admins or users with a funding-submit grant on the MDA. */

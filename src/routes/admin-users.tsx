@@ -19,7 +19,7 @@ import {
   type FacilityLite,
   type ReferenceLite,
 } from "@/components/admin/user-grant-pickers";
-import { isMdaScopedRole } from "@/lib/admin/user-access";
+import { isMdaScopedRole, MDA_GRANT_REQUIRED_MESSAGE } from "@/lib/admin/user-access";
 import { PageHeader } from "@/components/layout/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -172,6 +172,7 @@ function CreateUserCard({
   const [selectedExpenditureMdas, setSelectedExpenditureMdas] = React.useState<
     string[]
   >([]);
+  const [selectedViewMdas, setSelectedViewMdas] = React.useState<string[]>([]);
   const [lgaFilter, setLgaFilter] = React.useState("");
   const [selectedFacilities, setSelectedFacilities] = React.useState<string[]>(
     [],
@@ -194,6 +195,7 @@ function CreateUserCard({
     setMdaId("");
     setSelectedFundingMdas([]);
     setSelectedExpenditureMdas([]);
+    setSelectedViewMdas([]);
     setSelectedFacilities([]);
     setLgaFilter("");
   }
@@ -210,11 +212,10 @@ function CreateUserCard({
     if (
       isMdaScoped &&
       selectedFundingMdas.length === 0 &&
-      selectedExpenditureMdas.length === 0
+      selectedExpenditureMdas.length === 0 &&
+      selectedViewMdas.length === 0
     ) {
-      setError(
-        "MDA-scoped users need funding-entry access, expenditure-entry access, or both.",
-      );
+      setError(MDA_GRANT_REQUIRED_MESSAGE);
       return;
     }
 
@@ -254,6 +255,7 @@ function CreateUserCard({
           facility_ids: isFacility ? selectedFacilities : [],
           funding_mda_ids: isMdaScoped ? selectedFundingMdas : [],
           expenditure_mda_ids: isMdaScoped ? selectedExpenditureMdas : [],
+          view_mda_ids: isMdaScoped ? selectedViewMdas : [],
         }),
       });
 
@@ -279,6 +281,7 @@ function CreateUserCard({
       setMdaId("");
       setSelectedFundingMdas([]);
       setSelectedExpenditureMdas([]);
+      setSelectedViewMdas([]);
       setSelectedFacilities([]);
       setLgaFilter("");
       onCreated();
@@ -501,6 +504,8 @@ function CreateUserCard({
               mdas={mdas}
               onExpenditureIdsChange={setSelectedExpenditureMdas}
               onFundingIdsChange={setSelectedFundingMdas}
+              onViewIdsChange={setSelectedViewMdas}
+              viewMdaIds={selectedViewMdas}
             />
           ) : null}
 

@@ -67,6 +67,9 @@ export function summarizeUserAccess(user: AdminUserRecord): string {
   if (grants.expenditure_mda_ids.length > 0) {
     parts.push(`Expenditure ×${grants.expenditure_mda_ids.length}`);
   }
+  if (grants.view_mda_ids.length > 0) {
+    parts.push(`View only ×${grants.view_mda_ids.length}`);
+  }
   if (parts.length > 0) return parts.join(" · ");
 
   return "No MDA grants";

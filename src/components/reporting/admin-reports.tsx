@@ -13,7 +13,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { PeriodSelector } from "@/components/reporting/period-selector";
 import { ReportCard } from "@/components/reporting/reports-hub/report-card";
 import { OfflineDataNotice } from "@/components/offline/offline-data-notice";
-import { useReportingData } from "@/components/reporting/use-reporting-data";
+import { useReportingData, useReportScope } from "@/components/reporting/use-reporting-data";
 import { useReportFilters } from "@/hooks/use-report-filters";
 import { hasSupabaseConfig, supabase } from "@/lib/supabase";
 import {
@@ -34,9 +34,10 @@ import {
 import { formatCompactNaira, formatInteger, formatPercent } from "@/lib/format";
 
 export function AdminReportsRoute() {
+  const scope = useReportScope();
   const { dataset, options, loading, error, cachedAt } = useReportingData(
     supabase,
-    {},
+    scope,
   );
   const { filters, setFilter } = useReportFilters();
   const searchParams = useSearchParams();

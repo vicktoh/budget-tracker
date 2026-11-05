@@ -16,7 +16,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PeriodSelector } from "@/components/reporting/period-selector";
 import { OfflineDataNotice } from "@/components/offline/offline-data-notice";
-import { useReportingData } from "@/components/reporting/use-reporting-data";
+import { useReportingData, useReportScope } from "@/components/reporting/use-reporting-data";
 import { useReportFilters } from "@/hooks/use-report-filters";
 import { hasSupabaseConfig, supabase } from "@/lib/supabase";
 import {
@@ -82,9 +82,10 @@ export function ReportPreviewScaffold({
   children: (props: ReportBodyProps) => React.ReactNode;
 }) {
   const template = REPORT_TEMPLATES[templateId];
+  const scope = useReportScope();
   const { dataset, options, loading, error, cachedAt } = useReportingData(
     supabase,
-    {},
+    scope,
   );
   const { filters, setFilter } = useReportFilters();
   const reportRef = React.useRef<HTMLDivElement>(null);

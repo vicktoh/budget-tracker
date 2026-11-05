@@ -85,8 +85,8 @@ export const navigationItems: NavigationItem[] = [
     label: "Reports",
     path: "/admin/reports",
     icon: PieChartIcon,
-    roles: ["admin", "reviewer"],
-    section: "admin",
+    roles: ["mda_user", "reviewer", "admin"],
+    section: "operations",
   },
   {
     label: "Users",

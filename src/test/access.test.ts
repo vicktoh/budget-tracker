@@ -11,12 +11,14 @@ import {
   facilityUserMdaId,
   fundingSubmittableMdaIds,
   getDefaultPathForProfile,
+  getProfileRoleLabel,
   getRoleLabel,
   hasMultipleMdas,
   hasSingleMda,
   isAdmin,
   isFacilityUser,
   isMdaUser,
+  isMdaViewer,
   isReviewer,
   submittableMdaIds,
   viewableMdaIds,
@@ -143,7 +145,32 @@ describe("canAccessRoute", () => {
     expect(canAccessRoute(hybrid, "/funding")).toBe(true);
     expect(canAccessRoute(hybrid, "/expenditure")).toBe(true);
     expect(canAccessRoute(hybrid, "/entries")).toBe(true);
-    expect(canAccessRoute(hybrid, "/admin/reports")).toBe(false);
+    expect(canAccessRoute(hybrid, "/admin/reports")).toBe(true);
+    expect(canAccessRoute(hybrid, "/admin/reports/bir")).toBe(true);
+  });
+
+  it("MDA Viewers see their MDA's dashboard, entries and reports but cannot enter data", () => {
+    const viewer = profile("mda_user", [membership(MDA_A, "viewer")]);
+    expect(canAccessRoute(viewer, "/mda")).toBe(true);
+    expect(canAccessRoute(viewer, "/entries")).toBe(true);
+    expect(canAccessRoute(viewer, "/admin/reports")).toBe(true);
+    expect(canAccessRoute(viewer, "/admin/reports/bir")).toBe(true);
+    expect(canAccessRoute(viewer, "/funding")).toBe(false);
+    expect(canAccessRoute(viewer, "/expenditure")).toBe(false);
+    expect(canAccessRoute(viewer, "/imports")).toBe(false);
+    expect(canAccessRoute(viewer, "/admin/users")).toBe(false);
+    expect(viewableMdaIds(viewer)).toEqual([MDA_A]);
+    expect(submittableMdaIds(viewer)).toEqual([]);
+    expect(canViewMda(viewer, MDA_A)).toBe(true);
+    expect(canViewMda(viewer, MDA_B)).toBe(false);
+    expect(canSubmitForMda(viewer, MDA_A)).toBe(false);
+    expect(canReviewMda(viewer, MDA_A)).toBe(false);
+    expect(getDefaultPathForProfile(viewer)).toBe("/mda");
+  });
+
+  it("mda users need an MDA membership to reach reports", () => {
+    expect(canAccessRoute(profile("mda_user"), "/admin/reports")).toBe(false);
+    expect(canAccessRoute(profile("mda_user"), "/admin/reports/cso")).toBe(false);
   });
 
   it("facility users reach only expenditure and settings", () => {
@@ -156,6 +183,7 @@ describe("canAccessRoute", () => {
     expect(canAccessRoute(facility, "/admin/users")).toBe(false);
     expect(canAccessRoute(facility, "/mda")).toBe(false);
     expect(canAccessRoute(facility, "/imports")).toBe(false);
+    expect(canAccessRoute(facility, "/admin/reports")).toBe(false);
   });
 
   it("only admins reach user management", () => {
@@ -216,6 +244,25 @@ describe("getRoleLabel", () => {
     expect(getRoleLabel("reviewer")).toBe("Viewer");
     expect(getRoleLabel("mda_user")).toBe("MDA User");
     expect(getRoleLabel("facility_user")).toBe("Facility User");
+  });
+});
+
+describe("MDA Viewer label", () => {
+  it("labels view-only MDA users as MDA Viewer and leaves submitters alone", () => {
+    const viewer = profile("mda_user", [membership(MDA_A, "viewer")]);
+    const submitter = profile("mda_user", [membership(MDA_A, "expenditure_submitter")]);
+    const mixed = profile("mda_user", [
+      membership(MDA_A, "expenditure_submitter"),
+      membership(MDA_B, "viewer"),
+    ]);
+    expect(isMdaViewer(viewer)).toBe(true);
+    expect(getProfileRoleLabel(viewer)).toBe("MDA Viewer");
+    expect(isMdaViewer(submitter)).toBe(false);
+    expect(getProfileRoleLabel(submitter)).toBe("MDA User");
+    expect(isMdaViewer(mixed)).toBe(false);
+    expect(getProfileRoleLabel(mixed)).toBe("MDA User");
+    expect(isMdaViewer(profile("mda_user"))).toBe(false);
+    expect(getProfileRoleLabel(profile("reviewer"))).toBe("Viewer");
   });
 });
 
