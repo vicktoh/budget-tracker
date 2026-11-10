@@ -336,9 +336,10 @@ def pct_against_hidden_budget(seg, columns):
 
 def split_line(line):
     """(name text, trailing figures text) for one physical line."""
-    # Some project tables print a count column (e.g. " 1") after the balance.
+    # Some project tables print tagging columns (e.g. " 1", or " 1   0" from
+    # 2026 Q3) after the balance.
     if any(k == "pct" for k, _, _ in tokens(line)):
-        line = re.sub(r"\s+\d{1,3}\s*$", "", line)
+        line = re.sub(r"(?:\s+\d{1,3}){1,3}\s*$", "", line)
     toks = [t for t in tokens(line)]
     run = []
     for t in reversed(toks):
