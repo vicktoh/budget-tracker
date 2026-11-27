@@ -25,11 +25,14 @@ export function renderExecutiveSummaryPdf(model: ExecutiveSummaryModel): Uint8Ar
   const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
   const pageWidth = doc.internal.pageSize.getWidth();
   const margin = 40;
-  const quarters = model.quartersWithActuals.length
-    ? model.quartersWithActuals.length === 1
-      ? `Q${model.quartersWithActuals[0]}`
-      : `Q1-Q${Math.max(...model.quartersWithActuals)}`
-    : "no quarters";
+  // Plain hyphens, as in the rest of this PDF.
+  const quarters = model.actualsLabel
+    ? model.actualsLabel.replace(/–/g, "-")
+    : model.quartersWithActuals.length
+      ? model.quartersWithActuals.length === 1
+        ? `Q${model.quartersWithActuals[0]}`
+        : `Q1-Q${Math.max(...model.quartersWithActuals)}`
+      : "no quarters";
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(15);

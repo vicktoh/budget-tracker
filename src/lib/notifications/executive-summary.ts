@@ -118,6 +118,9 @@ export type ExecutiveSummaryModel = {
   dataNotes: string[];
   pdfFilename: string;
   quartersWithActuals: number[];
+  /** "Q1–Q3 + part Q4". Optional: payloads queued before it existed lack it. */
+  actualsLabel?: string;
+  partialQuarters?: PartialQuarter[];
   dataThrough: string | null;
   publications: Array<{ quarter: number; version: number }>;
 };
@@ -137,6 +140,59 @@ function quartersLabel(quarters: number[]): string {
   if (!quarters.length) return "no quarters";
   const last = Math.max(...quarters);
   return last === 1 ? "Q1" : `Q1–Q${last}`;
+}
+
+/** A quarter that only some MDAs have entered actuals for, and that isn't published. */
+export type PartialQuarter = { quarter: number; mdasReported: number; spent: number; through: string | null };
+
+/**
+ * Splits the quarters with actuals into those that are in and the trailing
+ * ones that are only part-reported. A quarter is in once its report is
+ * published or every MDA has entered actuals for it; everything before the
+ * newest such quarter counts as in too. Part quarters' spending stays in the
+ * totals, but they don't move the straight-line pace or the quarter labels:
+ * without this, a few early Q4 entries made the summary read "Q1–Q4 actuals
+ * in" against a 100% pace.
+ */
+export function splitQuarters(input: {
+  dataset: ReportingDataset;
+  fiscalYear: number;
+  quartersWithActuals: number[];
+  publishedQuarters: number[];
+  mdaIds: Set<string>;
+}): { complete: number[]; partial: PartialQuarter[]; completeThrough: string | null } {
+  const rows = input.dataset.expenditure.filter((row) => row.fiscal_year === input.fiscalYear && input.mdaIds.has(row.mda_id));
+  const latest = (dates: string[]) => dates.reduce<string | null>((max, d) => (max === null || d > max ? d : max), null);
+  const inQuarter = (q: number) => rows.filter((row) => row.quarter === q);
+  const mdasIn = (q: number) => new Set(inQuarter(q).map((row) => row.mda_id)).size;
+
+  const partial: PartialQuarter[] = [];
+  for (const q of [...input.quartersWithActuals].sort((a, b) => b - a)) {
+    if (input.publishedQuarters.includes(q) || mdasIn(q) >= input.mdaIds.size) break;
+    const quarterRows = inQuarter(q);
+    partial.unshift({
+      quarter: q,
+      mdasReported: mdasIn(q),
+      spent: quarterRows.reduce((sum, row) => sum + row.amount, 0),
+      through: latest(quarterRows.map((row) => row.transaction_date)),
+    });
+  }
+  const partialSet = new Set(partial.map((p) => p.quarter));
+  const complete = input.quartersWithActuals.filter((q) => !partialSet.has(q));
+  const completeThrough = latest(rows.filter((row) => complete.includes(row.quarter)).map((row) => row.transaction_date));
+  return { complete, partial, completeThrough };
+}
+
+/** "Q1–Q3", "Q1–Q3 + part Q4", or "part Q1" when no quarter is in yet. */
+function actualsLabel(complete: number[], partial: PartialQuarter[]): string {
+  if (!partial.length) return quartersLabel(complete);
+  const part = `part ${joinList(partial.map((p) => `Q${p.quarter}`))}`;
+  return complete.length ? `${quartersLabel(complete)} + ${part}` : part;
+}
+
+/** "Q4 by 3 of 21 MDAs", "Q3 by 18 of 21 MDAs and Q4 by 3 of 21 MDAs". */
+function partialByMdas(partial: PartialQuarter[], mdaCount: number): string {
+  return joinList(partial.map((p) => `Q${p.quarter} by ${p.mdasReported} of ${mdaCount} MDAs`));
 }
 
 export function executiveSummaryDedupeKey(issueKey: string, userId: string): string {
@@ -202,26 +258,55 @@ export function buildExecutiveSummary(input: {
   const rest = lagging.slice(LAGGING_TABLE_LIMIT);
   const withoutUsers = mdas.filter((m) => m.userCount === 0).sort((a, b2) => b2.budget - a.budget);
 
-  const lastQuarter = coverage.quarters_with_actuals.length ? Math.max(...coverage.quarters_with_actuals) : 0;
+  const yearPublications = dataset.publications
+    .filter((pub) => pub.fiscal_year === fiscalYear)
+    .map((pub) => ({ quarter: pub.quarter, version: pub.version }));
+  const publishedQuarters = [...new Set(yearPublications.map((pub) => pub.quarter))].sort();
+  const quarters = splitQuarters({
+    dataset,
+    fiscalYear,
+    quartersWithActuals: coverage.quarters_with_actuals,
+    publishedQuarters,
+    mdaIds: new Set(mdas.map((m) => m.id)),
+  });
+  const label = actualsLabel(quarters.complete, quarters.partial);
+  const partialSpent = quarters.partial.reduce((sum, p) => sum + p.spent, 0);
+  const lastQuarter = quarters.complete.length ? Math.max(...quarters.complete) : 0;
   const trackingMonthLabel = coverage.tracking_horizon ? MONTH_NAMES[coverage.tracking_horizon - 1] : null;
   const currentQuarterEntries =
     dataset.funding.filter((f) => f.fiscal_year === fiscalYear && f.quarter === currentQuarter).length +
     dataset.expenditure.filter((x) => x.fiscal_year === fiscalYear && x.quarter === currentQuarter).length;
+  const currentPartial = quarters.partial.find((p) => p.quarter === currentQuarter);
 
   // ----- At a glance --------------------------------------------------------
   const glanceHtml: string[] = [];
   {
     const util = totals.utilisation ?? 0;
     const sentences: string[] = [];
-    let opener = `With ${quartersLabel(coverage.quarters_with_actuals)} actuals in, the health sector has spent ` +
-      `<strong>${e(formatNairaShort(totals.spent))} of its ${e(formatNairaShort(totals.budget))}</strong> approved budget (${formatPct(totals.utilisation)})`;
-    if (lastQuarter > 0) {
+    const spentOfBudget = (spent: number) =>
+      `<strong>${e(formatNairaShort(spent))} of its ${e(formatNairaShort(totals.budget))}</strong> approved budget`;
+    const paceClause = (utilisation: number) => {
       const pace = lastQuarter * 0.25;
-      const gapPts = Math.round((pace - util) * 100);
-      if (Math.abs(gapPts) <= 2) opener += `, in line with a straight-line pace of ${Math.round(pace * 100)}%.`;
-      else opener += `, about ${Math.abs(gapPts)} points ${gapPts > 0 ? "behind" : "ahead of"} a straight-line pace of ${Math.round(pace * 100)}%.`;
+      const gapPts = Math.round((pace - utilisation) * 100);
+      return Math.abs(gapPts) <= 2
+        ? `in line with a straight-line pace of ${Math.round(pace * 100)}%`
+        : `about ${Math.abs(gapPts)} points ${gapPts > 0 ? "behind" : "ahead of"} a straight-line pace of ${Math.round(pace * 100)}%`;
+    };
+    let opener: string;
+    if (!quarters.partial.length) {
+      opener = `With ${quartersLabel(quarters.complete)} actuals in, the health sector has spent ${spentOfBudget(totals.spent)} (${formatPct(totals.utilisation)})` +
+        (lastQuarter > 0 ? `, ${paceClause(util)}.` : ".");
+    } else if (lastQuarter > 0) {
+      // Pace is judged on the quarters that are in; the part quarter is reported on its own.
+      const completeSpent = totals.spent - partialSpent;
+      const completeUtil = totals.budget > 0 ? completeSpent / totals.budget : null;
+      opener = `With ${quartersLabel(quarters.complete)} actuals in, the health sector had spent ${spentOfBudget(completeSpent)} by the end of Q${lastQuarter} ` +
+        `(${formatPct(completeUtil)}), ${paceClause(completeUtil ?? 0)}. ` +
+        `A further <strong>${e(formatNairaShort(partialSpent))}</strong> has been entered for ${partialByMdas(quarters.partial, mdas.length)} so far, ` +
+        `bringing the total to ${e(formatNairaShort(totals.spent))} (${formatPct(totals.utilisation)}).`;
     } else {
-      opener += ".";
+      opener = `No quarter is complete yet. Spending entered so far for ${partialByMdas(quarters.partial, mdas.length)} comes to ` +
+        `${spentOfBudget(totals.spent)} (${formatPct(totals.utilisation)}).`;
     }
     sentences.push(opener);
 
@@ -259,6 +344,11 @@ export function buildExecutiveSummary(input: {
       );
     }
     if (currentQuarterEntries === 0) reportingClauses.push(`no MDA has recorded a Q${currentQuarter} entry`);
+    else if (currentPartial) {
+      reportingClauses.push(
+        `${currentPartial.mdasReported < mdas.length / 2 ? "only " : ""}${currentPartial.mdasReported} of ${mdas.length} MDAs have recorded Q${currentQuarter} spending`,
+      );
+    }
     if (withoutUsers.length) {
       reportingClauses.push(`<strong>${withoutUsers.length} of ${mdas.length} MDAs have nobody on the platform</strong> to receive reminders`);
     }
@@ -334,10 +424,6 @@ export function buildExecutiveSummary(input: {
     );
   }
 
-  const yearPublications = dataset.publications
-    .filter((pub) => pub.fiscal_year === fiscalYear)
-    .map((pub) => ({ quarter: pub.quarter, version: pub.version }));
-  const publishedQuarters = [...new Set(yearPublications.map((pub) => pub.quarter))].sort();
   const openActualQuarters = coverage.quarters_with_actuals.filter((q) => !publishedQuarters.includes(q as 1 | 2 | 3 | 4));
   if (!publishedQuarters.length) {
     classInsightsHtml.push(
@@ -374,9 +460,14 @@ export function buildExecutiveSummary(input: {
     .sort((a, b2) => (b2.utilisation ?? 0) - (a.utilisation ?? 0))[0];
 
   const subtitleParts = [
-    coverage.data_through
-      ? `Official actuals through <strong>${e(formatDay(coverage.data_through))}</strong> (${quartersLabel(coverage.quarters_with_actuals)})`
-      : "No official actuals recorded yet",
+    quarters.completeThrough
+      ? `Official actuals through <strong>${e(formatDay(quarters.completeThrough))}</strong> (${quartersLabel(quarters.complete)})`
+      : quarters.partial.length
+        ? "No complete quarter yet"
+        : "No official actuals recorded yet",
+    ...quarters.partial.map(
+      (p) => `Q${p.quarter} entries from ${p.mdasReported} of ${mdas.length} MDAs so far${p.through ? ` (latest ${e(formatDay(p.through))})` : ""}`,
+    ),
   ];
   if (trackingMonthLabel) subtitleParts.push(`monthly tracking through ${trackingMonthLabel}`);
   if (currentQuarterEntries === 0) subtitleParts.push(`no Q${currentQuarter} entries received yet`);
@@ -409,8 +500,10 @@ export function buildExecutiveSummary(input: {
       best: bestProgramme ? { name: bestProgramme.name, utilisation: bestProgramme.utilisation ?? 0 } : null,
     },
     dataNotes: coverage.gaps,
-    pdfFilename: `Kano-Health-BIR-FY${fiscalYear}-${quartersLabel(coverage.quarters_with_actuals).replace("–", "-")}.pdf`,
+    pdfFilename: `Kano-Health-BIR-FY${fiscalYear}-${label.replace(/–/g, "-").replace(/ \+ | and | /g, "-")}.pdf`,
     quartersWithActuals: coverage.quarters_with_actuals,
+    actualsLabel: label,
+    partialQuarters: quarters.partial,
     dataThrough: coverage.data_through,
     publications: yearPublications,
   };
@@ -430,7 +523,7 @@ export function renderExecutiveSummaryEmail(
   const issueLabel = `${MONTH_NAMES[model.issue.month - 1]} ${model.issue.year}`;
 
   const classTable = dataTable({
-    head: ["Class", "Approved", `Spent ${quartersLabel(model.quartersWithActuals)}`, "Utilisation"],
+    head: ["Class", "Approved", `Spent ${model.actualsLabel ?? quartersLabel(model.quartersWithActuals)}`, "Utilisation"],
     align: ["left", "right", "right", "left"],
     rows: [
       ...model.components.map((c) => [

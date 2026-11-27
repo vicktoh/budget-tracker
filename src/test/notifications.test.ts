@@ -230,7 +230,56 @@ describe("executive summary", () => {
     expect(summary.classInsightsHtml.at(-1)).toContain("No 2026 quarter has been published.");
   });
 
+  describe("a quarter only some MDAs have reported", () => {
+    // Q1 and Q2 are in (Q2 has both MDAs); Q3 so far has one of the two.
+    const [first] = fx.expenditureFixtures();
+    const earlyQ3 = { ...first, id: "e-q3", quarter: 3, amount: 50_000, transaction_date: "2026-08-10" };
+    const withEarlyQ3 = { ...dataset, expenditure: [...dataset.expenditure, earlyQ3] } as ReportingDataset;
+    const build = (data: ReportingDataset) =>
+      buildExecutiveSummary({
+        runDate: new Date("2026-10-07T08:00:00Z"),
+        appUrl: "https://kano-budget-tracker.app",
+        dataset: data,
+        mdaMeta: [],
+        users: [],
+        memberships: [],
+      });
+
+    it("keeps the pace and labels on the quarters that are in", () => {
+      const partial = build(withEarlyQ3);
+      expect(partial.actualsLabel).toBe("Q1–Q2 + part Q3");
+      expect(partial.partialQuarters).toEqual([{ quarter: 3, mdasReported: 1, spent: 50_000, through: "2026-08-10" }]);
+      const glance = htmlToText(partial.glanceHtml.join(" "));
+      expect(glance).toContain("by the end of Q2");
+      expect(glance).toContain("straight-line pace of 50%");
+      expect(glance).not.toContain("pace of 75%");
+      expect(glance).toContain("for Q3 by 1 of 2 MDAs so far");
+      expect(glance).toContain("1 of 2 MDAs have recorded Q3 spending");
+      expect(partial.subtitleHtml).toContain("(Q1–Q2)");
+      expect(partial.subtitleHtml).toContain("Q3 entries from 1 of 2 MDAs so far");
+      expect(partial.pdfFilename).toBe("Kano-Health-BIR-FY2026-Q1-Q2-part-Q3.pdf");
+      expect(renderExecutiveSummaryEmail(partial).html).toContain("Spent Q1–Q2 + part Q3");
+    });
+
+    it("counts a published quarter as in even if not every MDA reported", () => {
+      const published = build({
+        ...withEarlyQ3,
+        publications: [{ id: "p3", fiscal_year: 2026, quarter: 3, version: 1, published_at: "2026-11-05T00:00:00Z" }],
+      } as ReportingDataset);
+      expect(published.actualsLabel).toBe("Q1–Q3");
+      expect(published.partialQuarters).toEqual([]);
+      expect(htmlToText(published.glanceHtml.join(" "))).toContain("straight-line pace of 75%");
+    });
+
+    it("still renders payloads queued before the label existed", () => {
+      const old = { ...build(withEarlyQ3), actualsLabel: undefined, partialQuarters: undefined };
+      expect(renderExecutiveSummaryEmail(old).html).toContain("Spent Q1–Q3");
+      expect(new TextDecoder().decode(renderExecutiveSummaryPdf(old).slice(0, 5))).toBe("%PDF-");
+    });
+  });
+
   it("renders the email and a PDF", () => {
+    expect(summary.actualsLabel).toBe("Q1–Q2");
     const email = renderExecutiveSummaryEmail(summary);
     expect(email.html).toContain("MDAs falling behind");
     expect(email.html).toContain(summary.pdfFilename);
