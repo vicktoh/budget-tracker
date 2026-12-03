@@ -7,6 +7,7 @@ import { TopHeader } from "@/components/layout/top-header";
 import { InstallPrompt } from "@/components/offline/install-prompt";
 import { SyncManager } from "@/components/offline/sync-manager";
 import { useAuth } from "@/components/auth/auth-provider";
+import { IdleLogout } from "@/components/auth/idle-logout";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { profile } = useAuth();
@@ -29,6 +30,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <main className="flex-1 p-4 md:p-6">
             <InstallPrompt />
             <SyncManager />
+            <IdleLogout />
             {children}
           </main>
         </div>

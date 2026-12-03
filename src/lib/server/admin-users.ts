@@ -2,7 +2,14 @@ import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireAuthenticatedUser } from "@/lib/server/auth";
 
-export async function requireAdminActor(request: Request) {
+type AdminActor =
+  | { error: NextResponse }
+  | {
+      serviceClient: Awaited<ReturnType<typeof requireAuthenticatedUser>>["serviceClient"];
+      actorId: string;
+    };
+
+export async function requireAdminActor(request: Request): Promise<AdminActor> {
   let serviceClient;
   let actorId: string;
   try {

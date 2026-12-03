@@ -1,7 +1,15 @@
 import { createAgentUIStreamResponse, type UIMessage } from "ai";
 import { NextResponse } from "next/server";
 import { createPublicAssistantAgent, PUBLIC_ASSISTANT_MODEL } from "@/lib/public/assistant";
-import { MAX_USER_TURNS, checkGuards, logExchange, verifyTurnstile, visitorHash } from "@/lib/public/assistant-guard";
+import {
+  MAX_USER_TURNS,
+  checkGuards,
+  finishExchange,
+  logExchange,
+  reserveExchange,
+  verifyTurnstile,
+  visitorHash,
+} from "@/lib/public/assistant-guard";
 import { loadPublicDataset, reportPdfUrl } from "@/lib/public/dataset";
 
 export const maxDuration = 60;
@@ -24,8 +32,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "The assistant is not available right now." }, { status: 503 });
   }
   const body = (await request.json().catch(() => null)) as { id?: string; messages?: UIMessage[] } | null;
-  const messages = Array.isArray(body?.messages) ? body!.messages : [];
-  if (!messages.length) return NextResponse.json({ error: "Ask a question to get started." }, { status: 400 });
+  // Only user and assistant turns are accepted from the browser: a forged
+  // "system" message must never reach the model as an instruction.
+  const messages = (Array.isArray(body?.messages) ? body!.messages : []).filter(
+    (m): m is UIMessage => !!m && (m.role === "user" || m.role === "assistant"),
+  );
+  if (!messages.length || messages.at(-1)?.role !== "user") {
+    return NextResponse.json({ error: "Ask a question to get started." }, { status: 400 });
+  }
 
   const conversationId = typeof body?.id === "string" ? body.id : "unknown";
   const question = textOf(messages.at(-1));
@@ -43,9 +57,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "We could not confirm you are a person. Refresh the page and try again." }, { status: 403 });
   }
 
-  const guard = await checkGuards(visitor);
+  // Reserve the log row first so parallel requests count against each other.
+  const logId = await reserveExchange({ visitor, conversationId, question });
+  const guard = await checkGuards(visitor, logId !== null);
   if (!guard.ok) {
-    await logExchange({ visitor, conversationId, question, status: guard.reason });
+    await finishExchange(logId, { visitor, conversationId, question, status: guard.reason });
     return NextResponse.json({ error: guard.message }, { status: guard.status });
   }
 
@@ -63,7 +79,7 @@ export async function POST(request: Request) {
       outputTokens += step.usage?.outputTokens ?? 0;
     },
     onEnd: async ({ responseMessage, isAborted }) => {
-      await logExchange({
+      await finishExchange(logId, {
         visitor,
         conversationId,
         question,

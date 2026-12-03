@@ -36,7 +36,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Unauthorized" }, { status: 401 });
   }
 
-  const res = await fetch(ARCHIVE_PAGE, { headers: { "User-Agent": "kanohealthbudget.org archive watcher" }, cache: "no-store" });
+  let res: Response;
+  try {
+    res = await fetch(ARCHIVE_PAGE, { headers: { "User-Agent": "kanohealthbudget.org archive watcher" }, cache: "no-store" });
+  } catch (error) {
+    return NextResponse.json(
+      { error: `Archive page could not be reached: ${error instanceof Error ? error.message : "network error"}` },
+      { status: 502 },
+    );
+  }
   if (!res.ok) return NextResponse.json({ error: `Archive page returned ${res.status}` }, { status: 502 });
   const html = await res.text();
   const links = [...html.matchAll(/<a[^>]+href="([^"]+\.pdf)"[^>]*>([\s\S]*?)<\/a>/gi)].map((m) => ({

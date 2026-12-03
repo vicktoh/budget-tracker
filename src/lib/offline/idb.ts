@@ -160,3 +160,17 @@ export async function getCachedData<T>(
   );
   return result ?? null;
 }
+
+/**
+ * Remove cached reference and report data (used on sign-out so the next
+ * person on a shared device cannot read it). The sync queue is left alone:
+ * unsynced entries are the user's work and sync on their next sign-in.
+ */
+export async function clearCachedStores(): Promise<void> {
+  if (!hasIndexedDb()) return;
+  const db = await openDb();
+  const tx = db.transaction([REFERENCE_STORE, DATA_STORE], "readwrite");
+  tx.objectStore(REFERENCE_STORE).clear();
+  tx.objectStore(DATA_STORE).clear();
+  await txDone(tx);
+}

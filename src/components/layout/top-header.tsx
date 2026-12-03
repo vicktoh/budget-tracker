@@ -17,6 +17,7 @@ import { MobileNav } from "@/components/layout/mobile-nav";
 import { NotificationCenter } from "@/components/notifications/notification-center";
 import { getProfileRoleLabel } from "@/lib/access";
 import { supabase } from "@/lib/supabase";
+import { clearLocalUserData, pendingSyncCount } from "@/lib/auth/sign-out";
 import { navigationItems } from "@/components/layout/navigation";
 import type { AppProfile } from "@/lib/auth-types";
 
@@ -58,6 +59,17 @@ export function TopHeader({ profile }: { profile: AppProfile }) {
 
   async function handleSignOut() {
     if (!supabase) return;
+    const pending = await pendingSyncCount();
+    if (
+      pending > 0 &&
+      !window.confirm(
+        `${pending} offline ${pending === 1 ? "entry has" : "entries have"} not synced yet. ` +
+          "They stay on this device and sync when you next sign in. Sign out anyway?",
+      )
+    ) {
+      return;
+    }
+    await clearLocalUserData();
     await supabase.auth.signOut();
     toast.success("Signed out");
   }

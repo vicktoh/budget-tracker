@@ -41,13 +41,21 @@ export async function POST(
   }
 
   const email = authUser.user.email;
-  const invite = await sendAccountActionLink({
-    serviceClient,
-    email,
-    fullName: profile.full_name,
-    origin: requestOrigin(request),
-    kind,
-  });
+  let invite: Awaited<ReturnType<typeof sendAccountActionLink>>;
+  try {
+    invite = await sendAccountActionLink({
+      serviceClient,
+      email,
+      fullName: profile.full_name,
+      origin: requestOrigin(request),
+      kind,
+    });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Could not create the link." },
+      { status: 502 },
+    );
+  }
 
   await serviceClient
     .from("entry_audit_events")

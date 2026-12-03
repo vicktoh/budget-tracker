@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { parseJobRequest } from "@/lib/server/notification-job-request";
+import { parseJobRequest, type JobRequest } from "@/lib/server/notification-job-request";
 import { authorizeNotificationJob, runQuarterPublishedAlert } from "@/lib/server/notifications";
 import { drainWhatsAppSafely } from "@/lib/server/whatsapp-outbox";
 
@@ -18,8 +18,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Unauthorized" }, { status: 401 });
   }
 
+  let job: JobRequest;
   try {
-    const job = await parseJobRequest(request);
+    job = await parseJobRequest(request);
+  } catch {
+    return NextResponse.json(
+      { error: "Invalid request body: expected JSON with optional runDate (ISO date), dryRun and includeHtml." },
+      { status: 400 },
+    );
+  }
+
+  try {
     const run = await runQuarterPublishedAlert({ runDate: job.runDate, dryRun: job.dryRun });
     const whatsappDispatch = job.dryRun ? null : await drainWhatsAppSafely();
     return NextResponse.json({ ...run, whatsappDispatch });

@@ -3,8 +3,13 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { loadProfileForUser } from "@/lib/db/memberships";
 import { createAssistantAgent } from "@/lib/assistant/agent";
+import { createRateLimiter } from "@/lib/server/rate-limit";
 
 export const maxDuration = 120;
+
+const STAFF_MESSAGES_PER_HOUR = Number(process.env.ASSISTANT_MESSAGES_PER_HOUR ?? 60);
+const STAFF_MAX_MESSAGES = Number(process.env.ASSISTANT_MAX_MESSAGES ?? 40);
+const limiter = createRateLimiter({ limit: STAFF_MESSAGES_PER_HOUR, windowMs: 3600_000 });
 
 /**
  * Assistant chat endpoint. Unlike the admin routes, this deliberately uses
@@ -40,11 +45,34 @@ export async function POST(request: Request) {
     );
   }
 
+  // Only user and assistant turns are accepted from the browser.
+  const messages = body.messages.filter((m): m is { role: "user" | "assistant" } => {
+    const role = (m as { role?: unknown } | null)?.role;
+    return role === "user" || role === "assistant";
+  });
+  if (!messages.length) {
+    return NextResponse.json({ error: "Request must include a user message." }, { status: 400 });
+  }
+  if (messages.length > STAFF_MAX_MESSAGES) {
+    return NextResponse.json(
+      { error: "This conversation is long. Start a new chat to keep answers quick and accurate." },
+      { status: 400 },
+    );
+  }
+
+  const rate = limiter.take(user.id);
+  if (!rate.ok) {
+    return NextResponse.json(
+      { error: "You have sent a lot of questions in the last hour. Please try again shortly." },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } },
+    );
+  }
+
   const profile = await loadProfileForUser(supabase, user);
   const agent = createAssistantAgent({ supabase, profile });
 
   return createAgentUIStreamResponse({
     agent,
-    uiMessages: body.messages,
+    uiMessages: messages,
   });
 }

@@ -176,13 +176,13 @@ async function loadFunding(
   client: Client,
   scope: ReportScope,
 ): Promise<FundingEntryLite[]> {
-  let query = client.from("funding_entries").select(FUNDING_SELECT);
-  if (scope.mdaIds && scope.mdaIds.length > 0) {
-    query = query.in("mda_id", scope.mdaIds);
-  }
-  const { data, error } = await query;
-  if (error) throw error;
-  const rows = (data ?? []) as unknown as RawFunding[];
+  const rows = await fetchAllPages<RawFunding>((from, to) => {
+    let query = client.from("funding_entries").select(FUNDING_SELECT).order("id").range(from, to);
+    if (scope.mdaIds && scope.mdaIds.length > 0) {
+      query = query.in("mda_id", scope.mdaIds);
+    }
+    return query;
+  });
   return rows.map((row) => ({
     id: row.id,
     public_id: row.public_id ?? "",
@@ -204,13 +204,13 @@ async function loadExpenditure(
   client: Client,
   scope: ReportScope,
 ): Promise<ExpenditureEntryLite[]> {
-  let query = client.from("expenditure_entries").select(EXPENDITURE_SELECT);
-  if (scope.mdaIds && scope.mdaIds.length > 0) {
-    query = query.in("mda_id", scope.mdaIds);
-  }
-  const { data, error } = await query;
-  if (error) throw error;
-  const rows = (data ?? []) as unknown as RawExpenditure[];
+  const rows = await fetchAllPages<RawExpenditure>((from, to) => {
+    let query = client.from("expenditure_entries").select(EXPENDITURE_SELECT).order("id").range(from, to);
+    if (scope.mdaIds && scope.mdaIds.length > 0) {
+      query = query.in("mda_id", scope.mdaIds);
+    }
+    return query;
+  });
   return rows.map((row) => {
     const lga = pickRelated(row.lgas);
     const facility = pickRelated(row.facilities);
@@ -255,13 +255,13 @@ async function loadBudgets(
   client: Client,
   scope: ReportScope,
 ): Promise<ApprovedBudgetLite[]> {
-  let query = client.from("approved_budgets").select(BUDGET_SELECT);
-  if (scope.mdaIds && scope.mdaIds.length > 0) {
-    query = query.in("mda_id", scope.mdaIds);
-  }
-  const { data, error } = await query;
-  if (error) throw error;
-  const rows = (data ?? []) as unknown as RawBudget[];
+  const rows = await fetchAllPages<RawBudget>((from, to) => {
+    let query = client.from("approved_budgets").select(BUDGET_SELECT).order("id").range(from, to);
+    if (scope.mdaIds && scope.mdaIds.length > 0) {
+      query = query.in("mda_id", scope.mdaIds);
+    }
+    return query;
+  });
   return rows.map((row) => ({
     mda_id: row.mda_id,
     mda_name: pickRelatedName(row.mdas),
@@ -372,13 +372,13 @@ async function loadRevenues(
   client: Client,
   scope: ReportScope,
 ): Promise<BudgetLineRevenueLite[]> {
-  let query = client.from("budget_line_revenues").select(REVENUE_SELECT);
-  if (scope.mdaIds && scope.mdaIds.length > 0) {
-    query = query.in("mda_id", scope.mdaIds);
-  }
-  const { data, error } = await query;
-  if (error) throw error;
-  const rows = (data ?? []) as unknown as RawRevenue[];
+  const rows = await fetchAllPages<RawRevenue>((from, to) => {
+    let query = client.from("budget_line_revenues").select(REVENUE_SELECT).order("id").range(from, to);
+    if (scope.mdaIds && scope.mdaIds.length > 0) {
+      query = query.in("mda_id", scope.mdaIds);
+    }
+    return query;
+  });
   return rows.map((row) => ({
     id: row.id,
     fiscal_year: row.fiscal_year,
