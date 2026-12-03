@@ -15,9 +15,10 @@ export default function SettingsPage() {
           >
             <BellIcon aria-hidden="true" className="size-5 text-muted-foreground" />
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className="text-sm font-medium">Email notifications</span>
+              <span className="text-sm font-medium">Notifications</span>
               <span className="text-sm text-muted-foreground">
-                Remarks on entries, monthly reminders and the monthly executive summary.
+                Email and WhatsApp: remarks on entries, monthly reminders, the monthly executive summary and quarter
+                publication.
               </span>
             </span>
             <ChevronRightIcon aria-hidden="true" className="size-4 text-muted-foreground" />

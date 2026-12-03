@@ -45,6 +45,15 @@ export type BirAmendment = {
 type ISODate = string;
 type ISOTimestamp = string;
 export type EmailDeliveryStatus = "queued" | "sending" | "sent" | "delivered" | "failed" | "skipped";
+export type WhatsAppDeliveryStatus =
+  | "dry_run"
+  | "queued"
+  | "sending"
+  | "sent"
+  | "delivered"
+  | "read"
+  | "failed"
+  | "skipped";
 
 type Numeric = number;
 
@@ -656,6 +665,9 @@ export type Database = {
           entry_comment_emails: boolean;
           monthly_reminder_emails: boolean;
           executive_summary_emails: boolean;
+          whatsapp_executive_summary: boolean;
+          whatsapp_monthly_reminder: boolean;
+          whatsapp_quarter_published: boolean;
           updated_at: ISOTimestamp;
         };
         Insert: {
@@ -663,6 +675,9 @@ export type Database = {
           entry_comment_emails?: boolean;
           monthly_reminder_emails?: boolean;
           executive_summary_emails?: boolean;
+          whatsapp_executive_summary?: boolean;
+          whatsapp_monthly_reminder?: boolean;
+          whatsapp_quarter_published?: boolean;
           updated_at?: ISOTimestamp;
         };
         Update: Partial<
@@ -705,6 +720,59 @@ export type Database = {
         Update: Partial<
           Database["public"]["Tables"]["email_delivery_events"]["Row"]
         >;
+      };
+      whatsapp_contacts: {
+        Row: {
+          id: string;
+          user_id: string | null;
+          list_role: "commissioner" | "system_admin" | null;
+          name: string | null;
+          title: string | null;
+          phone_e164: string;
+          consent_at: ISOTimestamp;
+          consent_note: string | null;
+          executive_summary: boolean;
+          quarter_published: boolean;
+          active: boolean;
+          opted_out_at: ISOTimestamp | null;
+          opt_out_source: "reply_stop" | "settings" | "admin" | null;
+          created_by: string | null;
+          created_at: ISOTimestamp;
+          updated_at: ISOTimestamp;
+        };
+        Insert: Partial<
+          Omit<Database["public"]["Tables"]["whatsapp_contacts"]["Row"], "phone_e164">
+        > & { phone_e164: string };
+        Update: Partial<
+          Omit<Database["public"]["Tables"]["whatsapp_contacts"]["Row"], "id" | "created_at">
+        >;
+      };
+      whatsapp_delivery_events: {
+        Row: {
+          id: string;
+          contact_id: string | null;
+          recipient_id: string | null;
+          recipient_name: string;
+          phone_e164: string;
+          template_key: "executive_summary" | "monthly_reminder" | "quarter_published";
+          template_name: string;
+          payload: Record<string, unknown>;
+          dedupe_key: string;
+          status: WhatsAppDeliveryStatus;
+          attempts: number;
+          last_attempt_at: ISOTimestamp | null;
+          provider_message_id: string | null;
+          error_message: string | null;
+          created_at: ISOTimestamp;
+          sent_at: ISOTimestamp | null;
+          status_updated_at: ISOTimestamp | null;
+        };
+        Insert: Partial<Database["public"]["Tables"]["whatsapp_delivery_events"]["Row"]> &
+          Pick<
+            Database["public"]["Tables"]["whatsapp_delivery_events"]["Row"],
+            "recipient_name" | "phone_e164" | "template_key" | "template_name" | "dedupe_key"
+          >;
+        Update: Partial<Database["public"]["Tables"]["whatsapp_delivery_events"]["Row"]>;
       };
       export_jobs: {
         Row: {

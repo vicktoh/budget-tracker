@@ -18,6 +18,7 @@ export type AppRoute =
   | "/admin/reports/audit"
   | "/admin/reports/mbp"
   | "/admin/users"
+  | "/admin/whatsapp"
   | "/admin/reference-data"
   | "/admin/reference-requests"
   | "/admin/budgets"
@@ -39,6 +40,7 @@ const routeRoles: Record<AppRoute, AppRole[]> = {
   "/admin/reports/audit": ["admin", "reviewer", "mda_user"],
   "/admin/reports/mbp": ["admin", "reviewer", "mda_user"],
   "/admin/users": ["admin"],
+  "/admin/whatsapp": ["admin"],
   "/admin/reference-data": ["admin"],
   "/admin/reference-requests": ["admin"],
   "/admin/budgets": ["admin"],

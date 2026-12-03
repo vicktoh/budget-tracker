@@ -24,10 +24,42 @@ import {
   type MonthlyReminderEmailModel,
   type ReminderPlan,
 } from "@/lib/notifications/monthly-reminder";
+import {
+  collectAudience,
+  DEFAULT_WHATSAPP_PREFERENCES,
+  executiveSummaryWhatsApp,
+  monthlyReminderWhatsApp,
+  quarterAlertFrom,
+  quarterPublishedWhatsApp,
+  quarterToAnnounce,
+  reachListContact,
+  reachUser,
+  reminderSubject,
+  renderWhatsAppText,
+  WHATSAPP_TEMPLATES,
+  type NotReached,
+  type PublicReportRow,
+  type QuarterAlert,
+  type Reach,
+  type WhatsAppContact,
+  type WhatsAppMessage,
+  type WhatsAppPreferences,
+  type WhatsAppReport,
+} from "@/lib/notifications/whatsapp";
+import { getRoleLabel } from "@/lib/access";
+import type { AppRole } from "@/lib/auth-types";
+import { SECTOR_CODE } from "@/lib/public/model";
 import { computeMdaPerformance } from "@/lib/reporting/executive";
 import { loadReportingDataset } from "@/lib/reporting/queries";
 import { createServiceClient } from "@/lib/server/auth";
 import { isEmailConfigured, sendEmail } from "@/lib/server/email";
+import { whatsAppMode } from "@/lib/server/whatsapp";
+import {
+  loadWhatsAppContacts,
+  recordWhatsApp,
+  type PlannedWhatsApp,
+  type WhatsAppJobSummary,
+} from "@/lib/server/whatsapp-outbox";
 
 type ServiceClient = SupabaseClient;
 
@@ -117,8 +149,8 @@ async function loadPreferences(service: ServiceClient): Promise<Map<string, Pref
 async function loadMemberships(
   service: ServiceClient,
   options: { submittersOnly?: boolean } = {},
-): Promise<Array<{ user_id: string; mda_id: string }>> {
-  let query = service.from("user_mda_memberships").select("user_id, mda_id");
+): Promise<Array<{ user_id: string; mda_id: string; membership_role: string | null }>> {
+  let query = service.from("user_mda_memberships").select("user_id, mda_id, membership_role");
   if (options.submittersOnly) {
     query = query.in("membership_role", ["funding_submitter", "expenditure_submitter"]);
   }
@@ -131,6 +163,75 @@ async function loadMdas(service: ServiceClient) {
   const { data, error } = await service.from("mdas").select("id, name, abbreviation, active");
   if (error) throw error;
   return (data ?? []) as Array<{ id: string; name: string; abbreviation: string | null; active: boolean }>;
+}
+
+// ---------------------------------------------------------------------------
+// WhatsApp data. Loaded separately so that a WhatsApp problem (for example
+// the migration not applied yet) never stops the emails.
+// ---------------------------------------------------------------------------
+
+type WhatsAppData = {
+  contacts: WhatsAppContact[];
+  byUser: Map<string, WhatsAppContact>;
+  preferences: Map<string, WhatsAppPreferences>;
+};
+
+async function loadWhatsAppData(service: ServiceClient): Promise<WhatsAppData | { error: string }> {
+  try {
+    const [contacts, { data, error }] = await Promise.all([
+      loadWhatsAppContacts(service),
+      service
+        .from("notification_preferences")
+        .select("user_id, whatsapp_executive_summary, whatsapp_monthly_reminder, whatsapp_quarter_published"),
+    ]);
+    if (error) throw error;
+    return {
+      contacts,
+      byUser: new Map(contacts.flatMap((contact) => (contact.user_id ? [[contact.user_id, contact] as const] : []))),
+      preferences: new Map(
+        (data ?? []).map((row: WhatsAppPreferences & { user_id: string }) => [row.user_id, row]),
+      ),
+    };
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : (cause as { message?: string })?.message ?? String(cause);
+    return { error: `WhatsApp data could not be loaded: ${message}` };
+  }
+}
+
+function whatsAppUnavailable(report: WhatsAppReport, error: string, sample: WhatsAppMessage | null = null): WhatsAppJobSummary {
+  return {
+    mode: whatsAppMode(),
+    template: WHATSAPP_TEMPLATES[report].name,
+    messages: [],
+    notReached: [],
+    recorded: 0,
+    error,
+    sample: sample ? renderWhatsAppText(sample) : null,
+  };
+}
+
+function userLabel(role: string): string {
+  return getRoleLabel(role as AppRole) ?? role;
+}
+
+/** Commissioners and system admins on the list, then platform users; one message per number. */
+function audienceFor(
+  report: WhatsAppReport,
+  whatsapp: WhatsAppData,
+  users: DirectoryUser[],
+): { recipients: ReturnType<typeof collectAudience>["recipients"]; notReached: NotReached[] } {
+  const reaches: Reach[] = [
+    ...whatsapp.contacts.filter((contact) => contact.list_role).map((contact) => reachListContact(report, contact)),
+    ...users.map((user) =>
+      reachUser(
+        report,
+        { id: user.id, name: user.name, label: userLabel(user.role) },
+        whatsapp.byUser.get(user.id),
+        whatsapp.preferences.get(user.id) ?? DEFAULT_WHATSAPP_PREFERENCES,
+      ),
+    ),
+  ];
+  return collectAudience(reaches);
 }
 
 type QueuedEmail = {
@@ -162,6 +263,7 @@ export type MonthlyReminderRun = {
   plan: ReminderPlan;
   queued: number;
   preview: RenderedEmail | null;
+  whatsapp: WhatsAppJobSummary;
 };
 
 export async function runMonthlyReminders({
@@ -174,15 +276,26 @@ export async function runMonthlyReminders({
   dryRun: boolean;
 }): Promise<MonthlyReminderRun> {
   const service = createServiceClient();
-  const [dataset, directory, preferences, memberships, mdas] = await Promise.all([
+  const [dataset, directory, preferences, memberships, mdas, whatsapp] = await Promise.all([
     loadReportingDataset(service as never),
     loadDirectory(service),
     loadPreferences(service),
     loadMemberships(service, { submittersOnly: true }),
     loadMdas(service),
+    loadWhatsAppData(service),
   ]);
 
   const usersById = new Map(directory.map((user) => [user.id, user]));
+  const reachSubmitter = (user: DirectoryUser, mdaName: string): Reach =>
+    "error" in whatsapp
+      ? { ok: false, notReached: { name: user.name, label: mdaName, reason: whatsapp.error } }
+      : reachUser(
+          "monthly_reminder",
+          { id: user.id, name: user.name, label: mdaName },
+          whatsapp.byUser.get(user.id),
+          whatsapp.preferences.get(user.id),
+        );
+  const mdaNames = new Map(mdas.map((mda) => [mda.id, mda.name]));
   const entries = [
     ...dataset.funding.map((row) => ({ mda_id: row.mda_id, transaction_date: row.transaction_date, kind: "funding" as const })),
     ...dataset.expenditure.map((row) => ({ mda_id: row.mda_id, transaction_date: row.transaction_date, kind: "expenditure" as const })),
@@ -218,6 +331,7 @@ export async function runMonthlyReminders({
         role: user.role,
         banned: user.banned,
         monthlyReminderEmails: preferences.get(user.id)?.monthly_reminder_emails ?? true,
+        monthlyReminderWhatsApp: !user.banned && reachSubmitter(user, mdaNames.get(membership.mda_id) ?? "").ok,
       }];
     }),
     publications: dataset.publications,
@@ -261,7 +375,47 @@ export async function runMonthlyReminders({
   }
 
   const queued = dryRun ? 0 : await enqueue(service, rows);
-  return { plan, queued, preview };
+
+  // WhatsApp: the same reminders, to submitters with a consented number.
+  const firstReminder = plan.reminders[0];
+  const reminderSample = firstReminder
+    ? monthlyReminderWhatsApp({
+        recipientName: "[Name]",
+        mdaName: firstReminder.mda.name,
+        period: plan.period,
+        outstandingMonths: firstReminder.outstandingMonths,
+      })
+    : null;
+  let whatsappRun: WhatsAppJobSummary;
+  if ("error" in whatsapp) {
+    whatsappRun = whatsAppUnavailable("monthly_reminder", whatsapp.error, reminderSample);
+  } else {
+    const planned: PlannedWhatsApp[] = [];
+    const notReached: NotReached[] = [];
+    for (const reminder of plan.reminders) {
+      const submitters = [...new Set(memberships.filter((m) => m.mda_id === reminder.mda.id).map((m) => m.user_id))]
+        .map((id) => usersById.get(id))
+        .filter((user): user is DirectoryUser => Boolean(user && user.role === "mda_user" && !user.banned))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      const audience = collectAudience(submitters.map((user) => reachSubmitter(user, reminder.mda.name)));
+      notReached.push(...audience.notReached);
+      for (const recipient of audience.recipients) {
+        planned.push({
+          recipient,
+          subject: reminderSubject(plan.period, reminder.mda.id),
+          message: monthlyReminderWhatsApp({
+            recipientName: recipient.name,
+            mdaName: reminder.mda.name,
+            period: plan.period,
+            outstandingMonths: reminder.outstandingMonths,
+          }),
+        });
+      }
+    }
+    whatsappRun = await recordWhatsApp(service, "monthly_reminder", planned, notReached, { dryRun, sample: reminderSample });
+  }
+
+  return { plan, queued, preview, whatsapp: whatsappRun };
 }
 
 // ---------------------------------------------------------------------------
@@ -273,6 +427,7 @@ export type ExecutiveSummaryRun = {
   recipients: Array<{ name: string; email: string; role: string }>;
   queued: number;
   preview: RenderedEmail;
+  whatsapp: WhatsAppJobSummary;
 };
 
 export async function runExecutiveSummary({
@@ -285,12 +440,13 @@ export async function runExecutiveSummary({
   dryRun: boolean;
 }): Promise<ExecutiveSummaryRun> {
   const service = createServiceClient();
-  const [dataset, directory, preferences, memberships, mdas] = await Promise.all([
+  const [dataset, directory, preferences, memberships, mdas, whatsapp] = await Promise.all([
     loadReportingDataset(service as never),
     loadDirectory(service),
     loadPreferences(service),
     loadMemberships(service),
     loadMdas(service),
+    loadWhatsAppData(service),
   ]);
 
   const model = buildExecutiveSummary({ runDate, appUrl, dataset, mdaMeta: mdas, users: directory, memberships });
@@ -315,11 +471,105 @@ export async function runExecutiveSummary({
   }));
 
   const queued = dryRun ? 0 : await enqueue(service, rows);
+
+  // WhatsApp: Commissioners and system admins on the list, plus Admins and
+  // Viewers with a consented number. The PDF is attached at send time.
+  const message = executiveSummaryWhatsApp(model);
+  let whatsappRun: WhatsAppJobSummary;
+  if ("error" in whatsapp) {
+    whatsappRun = whatsAppUnavailable("executive_summary", whatsapp.error, message);
+  } else {
+    const oversight = directory
+      .filter((user) => (user.role === "admin" || user.role === "reviewer") && !user.banned)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const audience = audienceFor("executive_summary", whatsapp, oversight);
+    const planned: PlannedWhatsApp[] = audience.recipients.map((recipient) => ({
+      recipient,
+      message,
+      subject: model.issue.key,
+      summary: model,
+    }));
+    whatsappRun = await recordWhatsApp(service, "executive_summary", planned, audience.notReached, { dryRun, sample: message });
+  }
+
   return {
     model,
     recipients: recipients.map((user) => ({ name: user.name, email: user.email as string, role: user.role })),
     queued,
     preview: renderExecutiveSummaryEmail(model),
+    whatsapp: whatsappRun,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Quarter published alert (WhatsApp only; checked daily)
+// ---------------------------------------------------------------------------
+
+export type QuarterPublishedRun = {
+  report: { slug: string; publishedAt: string } | null;
+  alert: QuarterAlert | null;
+  whatsapp: WhatsAppJobSummary;
+};
+
+/**
+ * Announces the latest quarter published on the public site, once, within
+ * QUARTER_ALERT_WINDOW_DAYS of publication. Figures are the report's
+ * health-sector row, as shown on kanohealthbudget.org.
+ */
+export async function runQuarterPublishedAlert({
+  runDate,
+  dryRun,
+}: {
+  runDate: Date;
+  dryRun: boolean;
+}): Promise<QuarterPublishedRun> {
+  const service = createServiceClient();
+  const [{ data: reports, error }, directory, whatsapp] = await Promise.all([
+    service
+      .from("bir_reports")
+      .select("id, slug, fiscal_year, quarter, full_year_only, data_status, is_listed, published_at"),
+    loadDirectory(service),
+    loadWhatsAppData(service),
+  ]);
+  if (error) throw error;
+
+  const report = quarterToAnnounce((reports ?? []) as Array<PublicReportRow & { id: string }>, runDate) as
+    | (PublicReportRow & { id: string })
+    | null;
+  if (!report) {
+    return {
+      report: null,
+      alert: null,
+      whatsapp:
+        "error" in whatsapp
+          ? whatsAppUnavailable("quarter_published", whatsapp.error)
+          : await recordWhatsApp(service, "quarter_published", [], [], { dryRun }),
+    };
+  }
+
+  const { data: sector, error: sectorError } = await service
+    .from("bir_figures")
+    .select("original_budget, revised_budget, ytd_actual")
+    .eq("report_id", report.id)
+    .eq("lens", "mda")
+    .eq("econ_class", "total")
+    .eq("code", SECTOR_CODE.mda)
+    .maybeSingle();
+  if (sectorError) throw sectorError;
+  const alert = quarterAlertFrom(report, sector);
+  const message = quarterPublishedWhatsApp(alert);
+  const published = { slug: report.slug, publishedAt: report.published_at as string };
+  if ("error" in whatsapp) {
+    return { report: published, alert, whatsapp: whatsAppUnavailable("quarter_published", whatsapp.error, message) };
+  }
+
+  const users = directory.filter((user) => !user.banned).sort((a, b) => a.name.localeCompare(b.name));
+  const audience = audienceFor("quarter_published", whatsapp, users);
+  const planned: PlannedWhatsApp[] = audience.recipients.map((recipient) => ({ recipient, message, subject: report.slug }));
+  return {
+    report: published,
+    alert,
+    whatsapp: await recordWhatsApp(service, "quarter_published", planned, audience.notReached, { dryRun, sample: message }),
   };
 }
 

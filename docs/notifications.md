@@ -1,5 +1,7 @@
 # Email notifications
 
+WhatsApp is a second channel planned by the same jobs; see `docs/whatsapp.md`.
+
 Three kinds of email go out, all through Resend and all recorded in the
 `email_delivery_events` outbox:
 
@@ -9,7 +11,7 @@ Three kinds of email go out, all through Resend and all recorded in the
 | Monthly reminder | 5th of each month, 09:00 WAT | MDA users whose MDA has empty months in the current quarter |
 | Monthly executive summary | 7th of each month, 09:00 WAT | All Admins and Viewers, with the Budget Implementation Report PDF attached |
 
-Everyone can turn each email off at **Settings → Email notifications**
+Everyone can turn each email off at **Settings → Notifications**
 (`/settings/notifications`). No stored preference means the email is on.
 In-app notifications are unaffected by these settings.
 
@@ -44,13 +46,37 @@ forever.
 
 ## Executive summary
 
-Every number comes from `computeExecutiveOverview` and friends in
-`src/lib/reporting/executive.ts`, the same module behind the Commissioner
-overview, so the email and `/admin` always agree. The narrative is generated
-from fixed rules over those numbers (`src/lib/notifications/executive-summary.ts`);
-data gaps come straight from the overview's coverage notes. The attached PDF is
-built server-side (`executive-summary-pdf.ts`) and uses "N" for naira because
-jsPDF's built-in fonts have no ₦ glyph.
+A short email (`src/lib/notifications/executive-summary.ts`): the headline,
+three figures (FY spent, spent in the current quarter, MDAs with returns) and a
+button to that quarter in Reports. The attachment carries the rest.
+
+The attachment (`executive-summary-pdf.ts`) is a slide deck: 16:9 pages, one
+idea each.
+
+1. **Main slide**: three headline figures, a button to the quarter's Reports,
+   and a button that jumps to the detailed budget table at the back.
+2. **Year to date**: approved, released and spent as bars. A line says what the
+   figures are made of, for example "Q1–Q3 from the published reports; Q4 from
+   entries made so far". A quarter counts as in once it is published or every
+   MDA has entered actuals for it.
+3. **The current quarter on its own** (the quarter of the month just ended, up
+   to that month): released and spent, as amounts and as a share of the
+   full-year budget (never against a quarter of the budget).
+4. **Returns**: one square per MDA, coloured by funding and expenditure, one of
+   the two, or nothing.
+5. **No returns yet**: each MDA with an Email button addressed to its desk
+   officers (MDA users with funding or expenditure access, excluding MDA
+   Viewers and `@example.` seed accounts); MDAs with no desk officer share one
+   box.
+6. **Returns received**: green or red months for funding and expenditure, and
+   an Email button.
+7. **Detailed budget table** by MDA and economic class, with data notes and a
+   link back to the main slide.
+
+A month counts when the MDA has at least one entry dated in it. Figures come
+from `computeExecutiveOverview` in `src/lib/reporting/executive.ts`, the module
+behind the Commissioner overview. jsPDF's built-in fonts have no ₦ glyph: the
+slides draw it (an N struck twice) and the tables use "N".
 
 ## How sending works
 

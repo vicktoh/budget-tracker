@@ -79,6 +79,8 @@ export type ReminderMember = {
   role: string;
   banned: boolean;
   monthlyReminderEmails: boolean;
+  /** Has a consented WhatsApp number and the WhatsApp reminder on. */
+  monthlyReminderWhatsApp?: boolean;
 };
 
 export type ReminderMonth = { month: number; funding: number; expenditure: number; outstanding: boolean };
@@ -97,7 +99,9 @@ export type PlannedReminder = {
   outstandingMonths: number[];
   lastEntryDate: string | null;
   position: MdaPosition | null;
+  /** Email recipients. */
   recipients: Array<{ user_id: string; name: string; email: string }>;
+  whatsappRecipients: Array<{ user_id: string; name: string }>;
 };
 
 export type ReminderPlan = {
@@ -132,18 +136,27 @@ export function planMonthlyReminders(input: {
   }
 
   const recipientsByMda = new Map<string, Map<string, { user_id: string; name: string; email: string }>>();
+  const whatsappByMda = new Map<string, Map<string, { user_id: string; name: string }>>();
   for (const member of input.members) {
-    if (member.role !== "mda_user" || member.banned || !member.monthlyReminderEmails || !member.email) continue;
-    const byUser = recipientsByMda.get(member.mda_id) ?? new Map();
-    byUser.set(member.user_id, { user_id: member.user_id, name: member.name, email: member.email });
-    recipientsByMda.set(member.mda_id, byUser);
+    if (member.role !== "mda_user" || member.banned) continue;
+    if (member.monthlyReminderEmails && member.email) {
+      const byUser = recipientsByMda.get(member.mda_id) ?? new Map();
+      byUser.set(member.user_id, { user_id: member.user_id, name: member.name, email: member.email });
+      recipientsByMda.set(member.mda_id, byUser);
+    }
+    if (member.monthlyReminderWhatsApp) {
+      const byUser = whatsappByMda.get(member.mda_id) ?? new Map();
+      byUser.set(member.user_id, { user_id: member.user_id, name: member.name });
+      whatsappByMda.set(member.mda_id, byUser);
+    }
   }
 
   const reminders: PlannedReminder[] = [];
   for (const mda of input.mdas) {
     if (!mda.active) continue;
-    const recipients = recipientsByMda.get(mda.id);
-    if (!recipients?.size) continue;
+    const recipients = recipientsByMda.get(mda.id) ?? new Map<string, { user_id: string; name: string; email: string }>();
+    const whatsappRecipients = whatsappByMda.get(mda.id) ?? new Map<string, { user_id: string; name: string }>();
+    if (!recipients.size && !whatsappRecipients.size) continue;
 
     const months = period.months.map((month): ReminderMonth => {
       const count = counts.get(`${mda.id}:${month}`) ?? { funding: 0, expenditure: 0 };
@@ -159,6 +172,7 @@ export function planMonthlyReminders(input: {
       lastEntryDate: input.lastEntryDates.get(mda.id) ?? null,
       position: input.positions.get(mda.id) ?? null,
       recipients: [...recipients.values()].sort((a, b) => a.name.localeCompare(b.name)),
+      whatsappRecipients: [...whatsappRecipients.values()].sort((a, b) => a.name.localeCompare(b.name)),
     });
   }
 

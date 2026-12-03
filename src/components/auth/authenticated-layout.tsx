@@ -20,6 +20,7 @@ const authenticatedRoutes: AppRoute[] = [
   "/expenditure",
   "/entries",
   "/admin/users",
+  "/admin/whatsapp",
   "/admin/reports",
   "/admin",
   "/imports",

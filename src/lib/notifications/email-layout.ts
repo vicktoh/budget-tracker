@@ -36,7 +36,8 @@ export function emailShell({
   width?: number;
 }): string {
   return `<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>@media (max-width:520px){.kt-tile{width:100%!important;margin-right:0!important}}</style></head>
 <body style="margin:0;padding:0;background:#eef0ee;">
 <span style="display:none;max-height:0;overflow:hidden;opacity:0;">${e(preheader)}</span>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef0ee;">
@@ -178,6 +179,28 @@ export function statTiles(tiles: Array<{ label: string; value: string; sub: stri
     )
     .join("");
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:12px 0 0;"><tr>${cells}</tr></table>`;
+}
+
+/**
+ * Big-number tiles, each with an optional bar under the figure. Inline blocks
+ * with a minimum width, so they sit side by side on a wide screen and stack
+ * on a phone.
+ */
+export function meterTiles(
+  tiles: Array<{ label: string; value: string; sub: string; fraction?: number | null; color?: string }>,
+): string {
+  const cells = tiles
+    .map(
+      (tile) =>
+        `<div class="kt-tile" style="display:inline-block;vertical-align:top;width:31%;min-width:170px;box-sizing:border-box;margin:0 1% 8px 0;background:${SOFT};border-radius:8px;padding:14px;">` +
+        `<div style="font-size:11px;color:${MUTED};text-transform:uppercase;letter-spacing:.05em;">${e(tile.label)}</div>` +
+        `<div style="font-size:24px;font-weight:700;color:${tile.color ?? INK};margin:6px 0 4px;white-space:nowrap;">${e(tile.value)}</div>` +
+        (tile.fraction !== undefined && tile.fraction !== null ? `<div style="margin:0 0 6px;">${progressBar(tile.fraction, tile.color ?? GREEN)}</div>` : "") +
+        `<div style="font-size:12px;color:${MUTED};">${e(tile.sub)}</div>` +
+        `</div>`,
+    )
+    .join("");
+  return `<div style="margin:0 0 8px;">${cells}</div>`;
 }
 
 export function bulletList(itemsHtml: string[]): string {
