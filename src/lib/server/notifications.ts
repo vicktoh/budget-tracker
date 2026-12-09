@@ -117,8 +117,8 @@ async function loadPreferences(service: ServiceClient): Promise<Map<string, Pref
 async function loadMemberships(
   service: ServiceClient,
   options: { submittersOnly?: boolean } = {},
-): Promise<Array<{ user_id: string; mda_id: string }>> {
-  let query = service.from("user_mda_memberships").select("user_id, mda_id");
+): Promise<Array<{ user_id: string; mda_id: string; membership_role: string | null }>> {
+  let query = service.from("user_mda_memberships").select("user_id, mda_id, membership_role");
   if (options.submittersOnly) {
     query = query.in("membership_role", ["funding_submitter", "expenditure_submitter"]);
   }

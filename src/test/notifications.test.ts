@@ -192,99 +192,98 @@ describe("executive summary", () => {
     publications: [],
   } as unknown as ReportingDataset;
 
-  const summary = buildExecutiveSummary({
-    runDate: new Date("2026-10-07T08:00:00Z"),
-    appUrl: "https://kano-budget-tracker.app",
-    dataset,
-    mdaMeta: [],
-    users: [
-      { id: "u1", name: "Amina", email: "amina@example.gov.ng", role: "mda_user", lastSignInAt: "2026-10-01T10:00:00Z", banned: false },
-      { id: "u2", name: "Banned", email: "banned@example.gov.ng", role: "mda_user", lastSignInAt: null, banned: true },
-      { id: "u3", name: "Viewer", email: "viewer@example.gov.ng", role: "reviewer", lastSignInAt: null, banned: false },
-    ],
-    memberships: [
-      { user_id: "u1", mda_id: fx.MDA_HEALTH },
-      { user_id: "u2", mda_id: fx.MDA_PHCMB },
-    ],
-  });
+  const users = [
+    { id: "u1", name: "Amina", email: "amina@kano.gov.ng", role: "mda_user", lastSignInAt: "2026-10-01T10:00:00Z", banned: false },
+    { id: "u2", name: "Banned", email: "banned@kano.gov.ng", role: "mda_user", lastSignInAt: null, banned: true },
+    { id: "u3", name: "Viewer", email: "viewer@kano.gov.ng", role: "reviewer", lastSignInAt: null, banned: false },
+    { id: "u4", name: "Accountant", email: "accounts@kano.gov.ng", role: "mda_user", lastSignInAt: null, banned: false },
+    { id: "u5", name: "Seed account", email: "mda@example.gov.ng", role: "mda_user", lastSignInAt: null, banned: false },
+  ];
+  const memberships = [
+    { user_id: "u1", mda_id: fx.MDA_HEALTH, membership_role: "expenditure_submitter" },
+    { user_id: "u1", mda_id: fx.MDA_HEALTH, membership_role: "funding_submitter" },
+    { user_id: "u2", mda_id: fx.MDA_PHCMB, membership_role: "expenditure_submitter" },
+    { user_id: "u4", mda_id: fx.MDA_PHCMB, membership_role: "viewer" },
+    { user_id: "u5", mda_id: fx.MDA_HEALTH, membership_role: "expenditure_submitter" },
+  ];
+  const build = (data: ReportingDataset, runDate = "2026-10-07T08:00:00Z") =>
+    buildExecutiveSummary({ runDate: new Date(runDate), appUrl: "https://kano-budget-tracker.app", dataset: data, mdaMeta: [], users, memberships });
+  const summary = build(dataset);
 
-  it("reports on the fiscal year of the month just ended", () => {
+  // Q1 and Q2 are in (Q2 has both MDAs); Q3 so far has one August expenditure entry from the Ministry.
+  const [first] = fx.expenditureFixtures();
+  const earlyQ3 = { ...first, id: "e-q3", quarter: 3, amount: 50_000, transaction_date: "2026-08-10" };
+  const withEarlyQ3 = { ...dataset, expenditure: [...dataset.expenditure, earlyQ3] } as ReportingDataset;
+
+  it("reports on the fiscal year and quarter of the month just ended", () => {
     expect(summary.fiscalYear).toBe(2026);
     expect(summary.issue.key).toBe("2026-10");
-    expect(summary.subject).toMatch(/^October summary: \d+\.\d% of FY2026 health budget spent; \d+ MDAs behind on reporting$/);
+    expect(summary.quarter).toMatchObject({ quarter: 3, year: 2026, months: [7, 8, 9], released: 0, spent: 0, published: false });
+    expect(summary.subject).toBe(
+      `October summary: ${(summary.totals.utilisation! * 100).toFixed(1)}% of FY2026 health budget spent; 2 MDAs have no Q3 returns`,
+    );
   });
 
-  it("counts only active MDA users", () => {
-    const health = summary.mdas.find((m) => m.id === fx.MDA_HEALTH);
-    const phcmb = summary.mdas.find((m) => m.id === fx.MDA_PHCMB);
-    expect(health?.userCount).toBe(1);
-    expect(phcmb?.userCount).toBe(0);
-    expect(summary.mdasWithoutUsers.count).toBe(1);
-    expect(summary.directory).toEqual([
-      { mdaName: "Ministry of Health", users: [{ name: "Amina", email: "amina@example.gov.ng", lastSignInAt: "2026-10-01T10:00:00Z" }] },
+  it("lists desk officers only: active, real mailboxes, submitters not viewers", () => {
+    const health = summary.returns.find((r) => r.id === fx.MDA_HEALTH);
+    const phcmb = summary.returns.find((r) => r.id === fx.MDA_PHCMB);
+    expect(health?.contacts).toEqual([{ name: "Amina", email: "amina@kano.gov.ng", lastSignInAt: "2026-10-01T10:00:00Z" }]);
+    expect(phcmb?.contacts).toEqual([]);
+    // userCount (in the PDF) still counts every active MDA user, viewers and seed accounts included.
+    expect(summary.mdas.find((m) => m.id === fx.MDA_HEALTH)?.userCount).toBe(2);
+    expect(summary.mdas.find((m) => m.id === fx.MDA_PHCMB)?.userCount).toBe(1);
+  });
+
+  it("marks each MDA's funding and expenditure months in the quarter", () => {
+    const partial = build(withEarlyQ3);
+    expect(partial.returns.map((r) => [r.id, r.status, r.fundingMonths, r.expenditureMonths])).toEqual([
+      [fx.MDA_PHCMB, "none", [], []],
+      [fx.MDA_HEALTH, "expenditure_only", [], [8]],
     ]);
+    expect(partial.quarter.spent).toBe(50_000);
   });
 
-  it("states that no quarter is published and Q3 has no entries", () => {
-    expect(summary.subtitleHtml).toContain("no Q3 entries received yet");
-    expect(summary.classInsightsHtml.at(-1)).toContain("No 2026 quarter has been published.");
+  it("keeps a part-reported quarter out of the year-to-date label", () => {
+    const partial = build(withEarlyQ3);
+    expect(partial.actualsLabel).toBe("Q1–Q2 + part Q3");
+    expect(partial.basis).toBe("Q1–Q2 from MDA entries; Q3 from entries made so far, latest 10 Aug 2026.");
   });
 
-  describe("a quarter only some MDAs have reported", () => {
-    // Q1 and Q2 are in (Q2 has both MDAs); Q3 so far has one of the two.
-    const [first] = fx.expenditureFixtures();
-    const earlyQ3 = { ...first, id: "e-q3", quarter: 3, amount: 50_000, transaction_date: "2026-08-10" };
-    const withEarlyQ3 = { ...dataset, expenditure: [...dataset.expenditure, earlyQ3] } as ReportingDataset;
-    const build = (data: ReportingDataset) =>
-      buildExecutiveSummary({
-        runDate: new Date("2026-10-07T08:00:00Z"),
-        appUrl: "https://kano-budget-tracker.app",
-        dataset: data,
-        mdaMeta: [],
-        users: [],
-        memberships: [],
-      });
-
-    it("keeps the pace and labels on the quarters that are in", () => {
-      const partial = build(withEarlyQ3);
-      expect(partial.actualsLabel).toBe("Q1–Q2 + part Q3");
-      expect(partial.partialQuarters).toEqual([{ quarter: 3, mdasReported: 1, spent: 50_000, through: "2026-08-10" }]);
-      const glance = htmlToText(partial.glanceHtml.join(" "));
-      expect(glance).toContain("by the end of Q2");
-      expect(glance).toContain("straight-line pace of 50%");
-      expect(glance).not.toContain("pace of 75%");
-      expect(glance).toContain("for Q3 by 1 of 2 MDAs so far");
-      expect(glance).toContain("1 of 2 MDAs have recorded Q3 spending");
-      expect(partial.subtitleHtml).toContain("(Q1–Q2)");
-      expect(partial.subtitleHtml).toContain("Q3 entries from 1 of 2 MDAs so far");
-      expect(partial.pdfFilename).toBe("Kano-Health-BIR-FY2026-Q1-Q2-part-Q3.pdf");
-      expect(renderExecutiveSummaryEmail(partial).html).toContain("Spent Q1–Q2 + part Q3");
-    });
-
-    it("counts a published quarter as in even if not every MDA reported", () => {
-      const published = build({
-        ...withEarlyQ3,
-        publications: [{ id: "p3", fiscal_year: 2026, quarter: 3, version: 1, published_at: "2026-11-05T00:00:00Z" }],
-      } as ReportingDataset);
-      expect(published.actualsLabel).toBe("Q1–Q3");
-      expect(published.partialQuarters).toEqual([]);
-      expect(htmlToText(published.glanceHtml.join(" "))).toContain("straight-line pace of 75%");
-    });
-
-    it("still renders payloads queued before the label existed", () => {
-      const old = { ...build(withEarlyQ3), actualsLabel: undefined, partialQuarters: undefined };
-      expect(renderExecutiveSummaryEmail(old).html).toContain("Spent Q1–Q3");
-      expect(new TextDecoder().decode(renderExecutiveSummaryPdf(old).slice(0, 5))).toBe("%PDF-");
-    });
+  it("counts a published quarter as in even if not every MDA reported", () => {
+    const published = build({
+      ...withEarlyQ3,
+      publications: [{ id: "p3", fiscal_year: 2026, quarter: 3, version: 1, published_at: "2026-11-05T00:00:00Z" }],
+    } as ReportingDataset);
+    expect(published.actualsLabel).toBe("Q1–Q3");
+    expect(published.partialQuarters).toEqual([]);
+    expect(published.quarter.published).toBe(true);
   });
 
-  it("renders the email and a PDF", () => {
-    expect(summary.actualsLabel).toBe("Q1–Q2");
-    const email = renderExecutiveSummaryEmail(summary);
-    expect(email.html).toContain("MDAs falling behind");
-    expect(email.html).toContain(summary.pdfFilename);
-    expect(htmlToText(email.html)).toContain("Data notes.");
-    const pdf = renderExecutiveSummaryPdf(summary);
-    expect(new TextDecoder().decode(pdf.slice(0, 5))).toBe("%PDF-");
+  it("renders a short email that points to the slides", () => {
+    const model = build(withEarlyQ3);
+    const email = renderExecutiveSummaryEmail(model);
+    const text = htmlToText(email.html);
+    expect(model.pdfFilename).toBe("Kano-Health-Budget-Summary-October-2026.pdf");
+    expect(text).toContain("The attached slides (Kano-Health-Budget-Summary-October-2026.pdf)");
+    expect(text).toContain("1 of 2");
+    expect(email.html).toContain("/admin/reports?fy=2026&amp;q=3");
+    expect(email.html).not.toContain("mailto:amina");
+    expect(email.html).not.toContain("straight-line pace");
+  });
+
+  it("renders the slide deck with named desk officers, email buttons and links to the detailed tables", () => {
+    const pdf = renderExecutiveSummaryPdf(build(withEarlyQ3));
+    const raw = new TextDecoder("latin1").decode(pdf);
+    expect(raw.slice(0, 5)).toBe("%PDF-");
+    expect(raw).toContain(`/URI (mailto:amina@kano.gov.ng?subject=${encodeURIComponent("Q3 2026 funding and expenditure returns: Ministry of Health")})`);
+    expect(raw).not.toContain("mailto:mda@example.gov.ng");
+    expect(raw).toContain("/URI (https://kano-budget-tracker.app/admin/reports?fy=2026&q=3)");
+    // Desk officers are named on the follow-up slide, each name its own mailto link beside the Email button.
+    const aminaLink = `/URI (mailto:amina@kano.gov.ng?subject=${encodeURIComponent("Q3 2026 funding and expenditure returns: Ministry of Health")})`;
+    expect(raw.split(aminaLink).length - 1).toBe(2);
+    // Inter is embedded, so ₦ is a real glyph.
+    expect(raw).toContain("/BaseFont /Inter");
+    // The first slide jumps to the detailed tables, and each of the three table pages jumps back.
+    expect(raw.match(/\/Dest \[/g)?.length).toBe(4);
   });
 });
