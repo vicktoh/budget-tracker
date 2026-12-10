@@ -38,7 +38,7 @@ env:
     availability:
       - RUNTIME
   - variable: WHATSAPP_PHONE_NUMBER_ID
-    value: "1454521927745356"
+    value: "1518193981377555"
     availability:
       - RUNTIME
   - variable: WHATSAPP_WEBHOOK_VERIFY_TOKEN
