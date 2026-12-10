@@ -12,10 +12,12 @@ export const metadata: Metadata = {
   description: "Kano State health budget and spending by MDA, programme and function, by type of spending and year.",
 };
 
-export default async function ExplorePage() {
+export default async function ExplorePage({ searchParams }: { searchParams: Promise<{ period?: string | string[] }> }) {
+  const { period } = await searchParams;
   const ds = await loadPublicDataset();
   const data = buildExplorerData(ds, (r) => reportPdfUrl(r));
-  const latest = latestReport(data);
+  // ?period=2026-Q3 (from /reports/2026-Q3) opens that quarter; otherwise the latest.
+  const latest = data.reports.find((r) => r.slug === (Array.isArray(period) ? period[0] : period)) ?? latestReport(data);
 
   return (
     <>

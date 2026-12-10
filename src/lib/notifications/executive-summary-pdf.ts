@@ -1,6 +1,6 @@
 /**
  * The PDF attached to the monthly summary: the Kano Health Budget performance
- * report. A short deck (16:9 pages) whose headings state what each page shows,
+ * report. A short deck (portrait 9:16 pages, to fill a phone screen) whose headings state what each page shows,
  * without judgement, then one card per MDA (year to date, the current quarter,
  * its returns and desk officers), then the detailed tables the cover links to.
  * Built server-side with jsPDF + autotable as vector text, set in Inter (embedded,
@@ -35,10 +35,10 @@ const RED_TINT: RGB = [252, 240, 240];
 const AMBER: RGB = [201, 128, 20];
 const AMBER_TINT: RGB = [253, 245, 230];
 
-/** 16:9 slide in points. */
-const W = 960;
-const H = 540;
-const M = 56;
+/** Portrait 9:16 page in points, so one page fills a phone screen. */
+const W = 540;
+const H = 960;
+const M = 36;
 
 const STATUS: Record<MdaReturn["status"], { colour: RGB; tint: RGB; label: string }> = {
   both: { colour: GREEN, tint: GREEN_TINT, label: "Funding and spending" },
@@ -284,21 +284,24 @@ function card(doc: jsPDF, x: number, y: number, w: number, h: number, fill: RGB,
   }
 }
 
-/** Kicker + the page's message as its title; returns the y below the title. */
+/** Kicker + the page's title (up to two lines) + optional subtitle; returns the y where content starts. */
 function header(doc: jsPDF, kicker: string, title: string, subtitle?: string): number {
   doc.setFillColor(...GREEN);
   doc.rect(0, 0, W, 6, "F");
-  seal(doc, W - M - 46, 26, 46);
-  put(doc, kicker.toUpperCase(), M, 50, { size: 10, semi: true, color: GREEN_MID, spacing: 1.1 });
-  put(doc, title, M, 88, { size: 28, bold: true });
-  if (!subtitle) return 112;
-  put(doc, subtitle, M, 114, { size: 13.5, color: MUTED });
-  return 136;
+  seal(doc, W - M - 40, 24, 40);
+  put(doc, kicker.toUpperCase(), M, 46, { size: 9, semi: true, color: GREEN_MID, spacing: 0.9 });
+  const lines = wrap(doc, title, W - 2 * M - 56, 25, true, 2);
+  lines.forEach((line, i) => put(doc, line, M, 82 + i * 30, { size: 25, bold: true }));
+  const y = 82 + (lines.length - 1) * 30;
+  if (!subtitle) return y + 30;
+  const sub = wrap(doc, subtitle, W - 2 * M, 12.5, false, 2);
+  sub.forEach((line, i) => put(doc, line, M, y + 26 + i * 17, { size: 12.5, color: MUTED }));
+  return y + 26 + (sub.length - 1) * 17 + 26;
 }
 
 function note(doc: jsPDF, text: string) {
-  const lines = wrap(doc, text, W - 2 * M, 9.5, false, 2);
-  lines.forEach((line, i) => put(doc, line, M, H - 50 - (lines.length - 1 - i) * 12, { size: 9.5, color: MUTED }));
+  const lines = wrap(doc, text, W - 2 * M, 9.5, false, 3);
+  lines.forEach((line, i) => put(doc, line, M, H - 50 - (lines.length - 1 - i) * 13, { size: 9.5, color: MUTED }));
 }
 
 function subjectFor(r: MdaReturn, quarterLabel: string): string {
@@ -333,79 +336,64 @@ function returnsText(r: MdaReturn, months: number[]): string {
 
 type Context = { doc: jsPDF; model: ExecutiveSummaryModel; quarterLabel: string; monthsLabel: string; soFar: string };
 
+const COVER_BUTTON_W = W - 2 * M;
+const COVER_BUTTON_H = 44;
+const COVER_BUTTON_Y = 812;
+
 function coverSlide({ doc, model, quarterLabel, monthsLabel, soFar }: Context, reportsUrl: string) {
   const { totals, quarter, returns } = model;
   const entered = returns.filter((r) => r.status !== "none").length;
   const enteredShare = returns.length ? entered / returns.length : 1;
   const enteredTone: [RGB, RGB] = enteredShare >= 0.8 ? [GREEN, GREEN_TINT] : enteredShare >= 0.5 ? [AMBER, AMBER_TINT] : [RED, RED_TINT];
-  const panel = 340;
+  const panel = 430;
 
-  // Left: green panel with the seal and the title.
+  // Top: green panel with the seal and the title.
   doc.setFillColor(...GREEN);
-  doc.rect(0, 0, panel, H, "F");
+  doc.rect(0, 0, W, panel, "F");
   doc.setFillColor(...GREEN_DARK);
-  doc.rect(0, H - 120, panel, 120, "F");
-  rings(doc, panel - 10, H - 40, 40, 260, 22, WHITE, 0.07);
+  doc.rect(0, panel - 78, W, 78, "F");
+  rings(doc, W - 30, panel - 60, 40, 300, 24, WHITE, 0.07);
   doc.setFillColor(...WHITE);
-  doc.circle(44 + 52, 98, 52, "F");
-  seal(doc, 44 + 52 - 38, 98 - 38 * SEAL_RATIO, 76);
-  put(doc, "KANO STATE GOVERNMENT", 44, 190, { size: 10, semi: true, color: GREEN_PALE, spacing: 1.1 });
-  put(doc, "Health budget", 44, 236, { size: 34, bold: true, color: WHITE });
-  put(doc, "performance report", 44, 274, { size: 30, bold: true, color: WHITE });
-  put(doc, `${MONTH_NAMES[model.issue.month - 1]} ${model.issue.year}`, 44, 310, { size: 17, semi: true, color: WHITE });
-  wrap(doc, `FY${model.fiscalYear} to date, and ${quarterLabel} (${monthsLabel}${soFar})`, panel - 88, 11.5, false, 3).forEach((line, i) =>
-    put(doc, line, 44, H - 74 + i * 16, { size: 11.5, color: GREEN_PALE }),
+  doc.circle(M + 50, 100, 50, "F");
+  seal(doc, M + 50 - 36, 100 - 36 * SEAL_RATIO, 72);
+  put(doc, "KANO STATE GOVERNMENT", M, 192, { size: 10.5, semi: true, color: GREEN_PALE, spacing: 1.1 });
+  put(doc, "Health budget", M, 240, { size: 38, bold: true, color: WHITE });
+  put(doc, "performance report", M, 282, { size: 33, bold: true, color: WHITE });
+  put(doc, `${MONTH_NAMES[model.issue.month - 1]} ${model.issue.year}`, M, 318, { size: 18, semi: true, color: WHITE });
+  wrap(doc, `FY${model.fiscalYear} to date, and ${quarterLabel} (${monthsLabel}${soFar})`, W - 2 * M, 12.5, false, 2).forEach((line, i) =>
+    put(doc, line, M, panel - 44 + i * 17, { size: 12.5, color: GREEN_PALE }),
   );
 
-  // Right: three headline numbers, each with an icon.
-  const x = panel + 52;
-  const right = W - 52;
-  const rows: Array<{ icon: IconKind; tint: RGB; colour: RGB; draw: (x: number, y: number) => void; text: [string, string] }> = [
-    {
-      icon: "chart",
-      tint: GREEN_TINT,
-      colour: GREEN,
-      draw: (nx, y) => put(doc, formatPct(totals.utilisation), nx, y, { size: 42, bold: true, color: GREEN }),
-      text: [`of the FY${model.fiscalYear} health budget`, "spent, year to date"],
-    },
-    {
-      icon: "coins",
-      tint: GREEN_TINT,
-      colour: GREEN,
-      draw: (nx, y) => money(doc, quarter.spent, nx, y, { size: 42 }),
-      text: [`spent by MDAs in ${quarterLabel}`, `${monthsLabel}${soFar}`],
-    },
-    {
-      icon: "building",
-      tint: enteredTone[1],
-      colour: enteredTone[0],
-      draw: (nx, y) => put(doc, `${entered} of ${returns.length}`, nx, y, { size: 42, bold: true, color: enteredTone[0] }),
-      text: ["MDAs with entries", `for ${quarterLabel}`],
-    },
+  // Below: three headline numbers, each with an icon.
+  const rows: Array<{ icon: IconKind; tint: RGB; colour: RGB; value: string; isMoney?: number; text: [string, string] }> = [
+    { icon: "chart", tint: GREEN_TINT, colour: GREEN, value: formatPct(totals.utilisation), text: [`of the FY${model.fiscalYear} health budget`, "spent, year to date"] },
+    { icon: "coins", tint: GREEN_TINT, colour: INK, value: naira(quarter.spent), text: [`spent by MDAs in ${quarterLabel}`, `${monthsLabel}${soFar}`] },
+    { icon: "building", tint: enteredTone[1], colour: enteredTone[0], value: `${entered} of ${returns.length}`, text: ["MDAs with entries", `for ${quarterLabel}`] },
   ];
   rows.forEach((row, i) => {
-    const y = 120 + i * 104;
-    badge(doc, row.icon, x, y - 38, 52, row.tint, row.colour);
-    row.draw(x + 70, y);
-    row.text.forEach((line, j) => put(doc, line, x + 300, y - 22 + j * 20, { size: 14, semi: !j, color: j ? MUTED : BODY }));
+    const y = panel + 34 + i * 112;
+    badge(doc, row.icon, M, y + 4, 52, row.tint, row.colour === INK ? GREEN : row.colour);
+    put(doc, row.value, M + 70, y + 40, { size: 40, bold: true, color: row.colour === INK ? GREEN : row.colour });
+    put(doc, row.text[0], M + 70, y + 64, { size: 14, semi: true, color: BODY });
+    put(doc, row.text[1], M + 70, y + 82, { size: 13, color: MUTED });
     if (i < rows.length - 1) {
       doc.setDrawColor(...LINE);
       doc.setLineWidth(1);
-      doc.line(x, y + 34, right, y + 34);
+      doc.line(M, y + 100, W - M, y + 100);
     }
   });
 
-  button(doc, `Open the ${quarterLabel} reports`, x, 432, 250, 42, { url: reportsUrl }, "filled", "arrow");
+  button(doc, `Open the ${quarterLabel} reports`, M, COVER_BUTTON_Y, COVER_BUTTON_W, COVER_BUTTON_H, { url: reportsUrl }, "filled", "arrow");
   // The link to the detailed tables is added once their page number is known.
 }
 
 function yearSlide({ doc, model }: Context) {
   const { totals } = model;
-  const top = header(doc, `Year to date · FY${model.fiscalYear}`, `Budget performance, FY${model.fiscalYear} to date`);
+  const top = header(doc, `Year to date · FY${model.fiscalYear}`, `FY${model.fiscalYear} budget performance`);
 
   // One bar: the approved budget, with what was released and spent inside it.
-  const barY = top + 26;
-  const barH = 64;
+  const barY = top + 10;
+  const barH = 60;
   const barW = W - 2 * M;
   const clamp = (f: number | null) => Math.max(0, Math.min(1, f ?? 0));
   doc.setFillColor(...LINE);
@@ -416,8 +404,8 @@ function yearSlide({ doc, model }: Context) {
   doc.roundedRect(M, barY, Math.max(20, barW * clamp(totals.utilisation)), barH, 10, 10, "F");
   const spentEnd = M + barW * clamp(totals.utilisation);
   const releasedEnd = M + barW * clamp(totals.releaseRate);
-  put(doc, `Spent ${formatPct(totals.utilisation)}`, spentEnd - 16, barY + 38, { size: 14, bold: true, color: WHITE, align: "right" });
-  if (releasedEnd - spentEnd > 130) put(doc, `Released ${formatPct(totals.releaseRate)}`, releasedEnd - 14, barY + 38, { size: 13, semi: true, color: GREEN, align: "right" });
+  put(doc, `Spent ${formatPct(totals.utilisation)}`, spentEnd - 14, barY + 36, { size: 14, bold: true, color: WHITE, align: "right" });
+  if (releasedEnd - spentEnd > 110) put(doc, `Released ${formatPct(totals.releaseRate)}`, releasedEnd - 12, barY + 36, { size: 12, semi: true, color: GREEN, align: "right" });
   put(doc, "0", M, barY + barH + 18, { size: 10, color: MUTED });
   put(doc, "Approved budget", W - M, barY + barH + 18, { size: 10, color: MUTED, align: "right" });
 
@@ -426,16 +414,14 @@ function yearSlide({ doc, model }: Context) {
     { label: "Released", value: totals.released, sub: `${formatPct(totals.releaseRate)} of the budget`, swatch: GREEN_PALE, icon: "release" as IconKind, fg: GREEN },
     { label: "Spent", value: totals.spent, sub: `${formatPct(totals.utilisation)} of the budget`, swatch: GREEN, icon: "coins" as IconKind, fg: WHITE },
   ];
-  const gap = 20;
-  const cw = (W - 2 * M - 2 * gap) / 3;
-  const cy = barY + barH + 44;
+  const ch = 150;
   cards.forEach((c, i) => {
-    const cx = M + i * (cw + gap);
-    card(doc, cx, cy, cw, 130, CARD);
-    badge(doc, c.icon, cx + 20, cy + 18, 34, c.swatch, c.fg);
-    put(doc, c.label, cx + 64, cy + 40, { size: 13, semi: true, color: BODY });
-    money(doc, c.value, cx + 22, cy + 92, { size: 32 });
-    put(doc, c.sub, cx + 22, cy + 115, { size: 11.5, color: MUTED });
+    const cy = barY + barH + 50 + i * (ch + 22);
+    card(doc, M, cy, W - 2 * M, ch, CARD);
+    badge(doc, c.icon, M + 24, cy + 24, 40, c.swatch, c.fg);
+    put(doc, c.label, M + 78, cy + 50, { size: 16, semi: true, color: BODY });
+    money(doc, c.value, M + 26, cy + 112, { size: 40 });
+    put(doc, c.sub, W - M - 24, cy + 112, { size: 14, color: MUTED, align: "right" });
   });
   note(doc, `How these figures are built: ${model.basis}`);
 }
@@ -443,6 +429,7 @@ function yearSlide({ doc, model }: Context) {
 function quarterSlide({ doc, model, quarterLabel, monthsLabel, soFar }: Context) {
   const { quarter, totals, returns } = model;
   const spenders = returns.filter((r) => r.expenditure > 0).sort((a, b) => b.expenditure - a.expenditure);
+  const q = quarterLabel.split(" ")[0];
   const top = header(
     doc,
     `${quarterLabel} · ${monthsLabel}${soFar}`,
@@ -450,43 +437,45 @@ function quarterSlide({ doc, model, quarterLabel, monthsLabel, soFar }: Context)
     `As entered by MDAs on the platform. ${spenders.length} of ${returns.length} MDAs have spending entries for the quarter.`,
   );
 
-  // Left: the two quarter numbers.
-  const lw = 300;
-  const blocks = [
-    { label: `Released in ${quarterLabel.split(" ")[0]}`, value: quarter.released },
-    { label: `Spent in ${quarterLabel.split(" ")[0]}`, value: quarter.spent },
-  ];
-  blocks.forEach((b, i) => {
-    const y = top + 24 + i * 156;
-    card(doc, M, y, lw, 136, i ? GREEN_TINT : CARD);
-    badge(doc, i ? "coins" : "release", M + 22, y + 16, 32, i ? GREEN : WHITE, i ? WHITE : GREEN);
-    put(doc, b.label, M + 64, y + 37, { size: 13, semi: true, color: BODY });
-    money(doc, b.value, M + 24, y + 88, { size: 36, color: i ? GREEN : INK });
-    put(doc, `${shareOfBudget(b.value, totals.budget)} of the annual budget`, M + 24, y + 112, { size: 12, color: MUTED });
+  // Two cards side by side: released and spent in the quarter.
+  const gap = 14;
+  const cw = (W - 2 * M - gap) / 2;
+  const ch = 136;
+  [
+    { label: `Released in ${q}`, value: quarter.released },
+    { label: `Spent in ${q}`, value: quarter.spent },
+  ].forEach((b, i) => {
+    const x = M + i * (cw + gap);
+    card(doc, x, top, cw, ch, i ? GREEN_TINT : CARD);
+    badge(doc, i ? "coins" : "release", x + 18, top + 16, 32, i ? GREEN : WHITE, i ? WHITE : GREEN);
+    put(doc, b.label, x + 58, top + 37, { size: 13, semi: true, color: BODY });
+    const fitted = fit(doc, naira(b.value), cw - 36, 30, true);
+    put(doc, fitted.text, x + 18, top + 88, { size: fitted.size, bold: true, color: i ? GREEN : INK });
+    put(doc, `${shareOfBudget(b.value, totals.budget)} of the annual budget`, x + 18, top + 114, { size: 11.5, color: MUTED });
   });
 
-  // Right: who spent, as bars.
-  const rx = M + lw + 48;
-  const rw = W - M - rx;
-  icon(doc, "chart", rx, top + 30, 16, GREEN);
-  put(doc, `Spending by MDA`, rx + 24, top + 44, { size: 14, semi: true, color: BODY });
+  // Below: spending by MDA, as bars.
+  const ly = top + ch + 44;
+  icon(doc, "chart", M, ly - 14, 16, GREEN);
+  put(doc, "Spending by MDA", M + 24, ly, { size: 15, semi: true, color: BODY });
   if (!spenders.length) {
-    put(doc, "No spending entered for the quarter yet.", rx, top + 80, { size: 14, color: MUTED });
+    put(doc, "No spending entered for the quarter yet.", M, ly + 34, { size: 14, color: MUTED });
     return;
   }
-  const shown = spenders.slice(0, 5);
+  const shown = spenders.slice(0, 8);
   const max = shown[0].expenditure;
+  const rw = W - 2 * M;
   shown.forEach((r, i) => {
-    const y = top + 82 + i * 58;
-    badge(doc, "building", rx, y - 13, 18, GREEN_TINT, GREEN);
-    const name = mdaName(doc, r, rw - 26, 12.5);
-    put(doc, name.text, rx + 26, y, { size: name.size, semi: true });
+    const y = ly + 40 + i * 62;
+    badge(doc, "building", M, y - 13, 18, GREEN_TINT, GREEN);
+    const name = mdaName(doc, r, rw - 26, 13);
+    put(doc, name.text, M + 26, y, { size: name.size, semi: true });
     const bw = Math.max(6, (rw - 110) * (r.expenditure / max));
     doc.setFillColor(...GREEN);
-    doc.roundedRect(rx, y + 10, bw, 18, 4, 4, "F");
-    money(doc, r.expenditure, rx + bw + 10, y + 24, { size: 13 });
+    doc.roundedRect(M, y + 11, bw, 20, 4, 4, "F");
+    money(doc, r.expenditure, M + bw + 10, y + 26, { size: 14 });
   });
-  if (spenders.length > shown.length) put(doc, `and ${spenders.length - shown.length} more`, rx, top + 82 + shown.length * 58, { size: 12, color: MUTED });
+  if (spenders.length > shown.length) put(doc, `and ${spenders.length - shown.length} more`, M, ly + 40 + shown.length * 62, { size: 12, color: MUTED });
 }
 
 /** Year-to-date figures for an MDA, from the performance table. */
@@ -502,10 +491,10 @@ function legend(doc: jsPDF, returns: MdaReturn[], x: number, y: number) {
   ];
   let lx = x;
   items.forEach((l) => {
-    dot(doc, lx + 6, y - 5, 6, l.colour);
-    const nw = put(doc, String(l.n), lx + 20, y, { size: 16, bold: true, color: INK });
-    const tw = put(doc, l.text, lx + 26 + nw, y - 1, { size: 12, color: BODY });
-    lx += 26 + nw + tw + 32;
+    dot(doc, lx + 5, y - 4.5, 5, l.colour);
+    const nw = put(doc, String(l.n), lx + 16, y, { size: 14, bold: true, color: INK });
+    const tw = put(doc, l.text, lx + 21 + nw, y - 1, { size: 10.5, color: BODY });
+    lx += 21 + nw + tw + 18;
   });
 }
 
@@ -514,13 +503,13 @@ function submissionsSlide({ doc, model, quarterLabel, monthsLabel, soFar }: Cont
   const { returns } = model;
   const q = quarterLabel.split(" ")[0];
   const top = header(doc, `${quarterLabel} · ${monthsLabel}${soFar}`, `MDA submissions for ${quarterLabel}`);
-  legend(doc, returns, M, top + 8);
+  legend(doc, returns, M, top + 2);
 
-  const cols = 7;
-  const gap = 10;
+  const cols = 3;
+  const gap = 9;
   const tw = (W - 2 * M - gap * (cols - 1)) / cols;
   const th = 98;
-  const gridY = top + 26;
+  const gridY = top + 20;
   returns.forEach((r, i) => {
     const s = STATUS[r.status];
     const ytd = ytdFor(model, r);
@@ -530,50 +519,49 @@ function submissionsSlide({ doc, model, quarterLabel, monthsLabel, soFar }: Cont
     doc.setFillColor(...s.colour);
     doc.roundedRect(x, y, tw, 4, 2, 2, "F");
     doc.rect(x, y + 2, tw, 2, "F");
-    wrap(doc, r.short, tw - 18, 9.5, true, 2).forEach((line, j) => put(doc, line, x + 9, y + 21 + j * 12, { size: 9.5, bold: true, color: INK }));
+    wrap(doc, r.short, tw - 20, 10.5, true, 2).forEach((line, j) => put(doc, line, x + 10, y + 22 + j * 13, { size: 10.5, bold: true, color: INK }));
     // Year to date: % of budget spent, with a thin bar.
     const share = ytd?.utilisation ?? null;
-    put(doc, "Spent YTD", x + 9, y + 54, { size: 7.5, color: MUTED });
-    put(doc, formatPct(share), x + tw - 9, y + 54, { size: 8.5, bold: true, color: INK, align: "right" });
+    put(doc, "Spent YTD", x + 10, y + 56, { size: 8.5, color: MUTED });
+    put(doc, formatPct(share), x + tw - 10, y + 56, { size: 9.5, bold: true, color: INK, align: "right" });
     doc.setFillColor(...LINE);
-    doc.roundedRect(x + 9, y + 59, tw - 18, 4, 2, 2, "F");
+    doc.roundedRect(x + 10, y + 61, tw - 20, 4, 2, 2, "F");
     if (share && share > 0) {
       doc.setFillColor(...GREEN);
-      doc.roundedRect(x + 9, y + 59, Math.max(4, (tw - 18) * Math.min(1, share)), 4, 2, 2, "F");
+      doc.roundedRect(x + 10, y + 61, Math.max(4, (tw - 20) * Math.min(1, share)), 4, 2, 2, "F");
     }
-    put(doc, `${q} spent`, x + 9, y + 76, { size: 7.5, color: MUTED });
-    put(doc, r.expenditure > 0 ? naira(r.expenditure) : "—", x + tw - 9, y + 76, { size: 8.5, bold: true, color: INK, align: "right" });
-    dot(doc, x + 12, y + th - 10, 3, s.colour);
-    put(doc, s.label, x + 19, y + th - 7.5, { size: 7.5, semi: true, color: s.colour });
+    put(doc, `${q} spent`, x + 10, y + 78, { size: 8.5, color: MUTED });
+    put(doc, r.expenditure > 0 ? naira(r.expenditure) : "—", x + tw - 10, y + 78, { size: 9.5, bold: true, color: INK, align: "right" });
+    dot(doc, x + 13.5, y + th - 9.5, 3.2, s.colour);
+    put(doc, s.label, x + 21, y + th - 6.5, { size: 8.5, semi: true, color: s.colour });
   });
   note(doc, `Spent YTD: FY${model.fiscalYear} spending as a share of the MDA's approved budget. A month counts as entered when the MDA has at least one entry dated in it.`);
 }
 
 /** One card per MDA: year to date, the quarter, its returns and its desk officers (each name a mailto link). */
 function mdaCardSlides(ctx: Context) {
-  const { doc, model, quarterLabel, monthsLabel, soFar } = ctx;
+  const { doc, model, quarterLabel, soFar } = ctx;
   const months = model.quarter.months;
   const q = quarterLabel.split(" ")[0];
   const items = model.returns;
   if (!items.length) return;
   const perSlide = 6;
   const pages = Math.ceil(items.length / perSlide);
-  const gap = 16;
-  const cw = (W - 2 * M - gap) / 2;
-  const ch = 120;
+  const cw = W - 2 * M;
+  const ch = 124;
 
   for (let page = 0; page < pages; page += 1) {
     doc.addPage();
     const top = header(
       doc,
-      `MDA by MDA · FY${model.fiscalYear} to date and ${quarterLabel}${pages > 1 ? ` · ${page + 1} of ${pages}` : ""}`,
-      "Budget performance and returns by MDA",
+      `MDA by MDA${pages > 1 ? ` · ${page + 1} of ${pages}` : ""}`,
+      "MDA performance and returns",
     );
     items.slice(page * perSlide, (page + 1) * perSlide).forEach((r, i) => {
       const s = STATUS[r.status];
       const ytd = ytdFor(model, r);
-      const x = M + (i % 2) * (cw + gap);
-      const y = top + 4 + Math.floor(i / 2) * (ch + 8);
+      const x = M;
+      const y = top - 4 + i * (ch + 10);
       card(doc, x, y, cw, ch, s.tint, s.colour);
       const hasEmail = r.contacts.length > 0;
       const name = mdaName(doc, r, cw - (hasEmail ? 140 : 40), 13);
@@ -589,7 +577,7 @@ function mdaCardSlides(ctx: Context) {
       const colW = (cw - 40) / 2;
       const fx = x + 20;
       const fy = y + 62;
-      put(doc, `SPENT, FY${model.fiscalYear} TO DATE`, fx, fy, { size: 7.5, semi: true, color: MUTED, spacing: 0.5 });
+      put(doc, `SPENT, FY${model.fiscalYear} TO DATE`, fx, fy, { size: 8, semi: true, color: MUTED, spacing: 0.5 });
       if (ytd && ytd.budget > 0) {
         const pw = put(doc, formatPct(ytd.utilisation), fx, fy + 18, { size: 14, bold: true, color: INK });
         put(doc, `${naira(ytd.spent)} of ${naira(ytd.budget)}`, fx + pw + 8, fy + 17, { size: 9.5, color: BODY });
@@ -603,7 +591,7 @@ function mdaCardSlides(ctx: Context) {
         put(doc, ytd ? `${naira(ytd.spent)} (no approved budget)` : "—", fx, fy + 17, { size: 10, color: BODY });
       }
       const qx = fx + colW;
-      put(doc, `${q} SPENDING · ${monthsLabel.toUpperCase()}${soFar.toUpperCase()}`, qx, fy, { size: 7.5, semi: true, color: MUTED, spacing: 0.5 });
+      put(doc, `${q} SPENDING${soFar.toUpperCase()}`, qx, fy, { size: 8, semi: true, color: MUTED, spacing: 0.5 });
       if (r.expenditure > 0) {
         const mw = money(doc, r.expenditure, qx, fy + 18, { size: 14 });
         if (r.funding > 0) put(doc, `${naira(r.funding)} released`, qx + mw + 8, fy + 17, { size: 9.5, color: BODY });
@@ -653,18 +641,18 @@ function detailedTables(doc: jsPDF, model: ExecutiveSummaryModel) {
   const alternateRowStyles = { fillColor: CARD };
   const finalY = () => (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
   const tableHeader = (kicker: string, title: string) => {
-    badge(doc, "table", margin, 34, 40, GREEN_TINT, GREEN);
-    put(doc, kicker.toUpperCase(), margin + 52, 48, { size: 9.5, semi: true, color: GREEN_MID, spacing: 1.1 });
-    put(doc, title, margin + 52, 72, { size: 19, bold: true });
-    const back = "Back to the first slide";
-    const bw = put(doc, back, W - margin, 52, { size: 10.5, semi: true, color: GREEN, align: "right" });
-    doc.link(W - margin - bw, 40, bw, 16, { pageNumber: 1 });
+    badge(doc, "table", margin, 30, 40, GREEN_TINT, GREEN);
+    put(doc, kicker.toUpperCase(), margin + 52, 45, { size: 8.5, semi: true, color: GREEN_MID, spacing: 0.8 });
+    put(doc, title, margin + 52, 68, { size: 18, bold: true });
+    const back = "Back to start";
+    const bw = put(doc, back, W - margin, 68, { size: 10.5, semi: true, color: GREEN, align: "right" });
+    doc.link(W - margin - bw, 56, bw, 16, { pageNumber: 1 });
   };
 
   doc.addPage();
   tableHeader(`Detailed tables · FY${model.fiscalYear} · actuals ${quarters}`, "1. Budget by economic class");
   autoTable(doc, {
-    startY: 90,
+    startY: 92,
     margin: { left: margin, right: margin, bottom: 50 },
     head: [["Class", "Approved", `Spent ${quarters}`, "Utilisation", "Share of budget"]],
     body: [
@@ -692,14 +680,14 @@ function detailedTables(doc: jsPDF, model: ExecutiveSummaryModel) {
   doc.addPage();
   tableHeader(`Detailed tables · FY${model.fiscalYear} · actuals ${quarters}`, "2. Performance by MDA");
   autoTable(doc, {
-    startY: 90,
+    startY: 92,
     margin: { left: margin, right: margin, top: 50, bottom: 50 },
-    head: [["MDA", "Approved", "Released", "Spent", "Utilisation", "Release rate", "Balance"]],
+    head: [["MDA", "Approved", "Released", "Spent", "Spent %", "Released %", "Balance"]],
     body: model.mdas.map((m) => [m.name, naira(m.budget), naira(m.released), naira(m.spent), formatPct(m.utilisation), formatPct(m.releaseRate), naira(m.budget - m.spent)]),
     headStyles,
-    styles: { ...styles, fontSize: 9, cellPadding: { top: 3.4, bottom: 3.4, left: 6, right: 6 } },
+    styles: { ...styles, fontSize: 8.5, cellPadding: { top: 4, bottom: 4, left: 4, right: 4 } },
     alternateRowStyles,
-    columnStyles: Object.fromEntries([1, 2, 3, 4, 5, 6].map((i) => [i, { halign: "right" as const }])),
+    columnStyles: { 0: { cellWidth: 128 }, ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((i) => [i, { halign: "right" as const }])) },
     didParseCell: (data) => {
       if (data.section === "head" && data.column.index >= 1) data.cell.styles.halign = "right";
     },
@@ -709,26 +697,26 @@ function detailedTables(doc: jsPDF, model: ExecutiveSummaryModel) {
   tableHeader(`Detailed tables · FY${model.fiscalYear} · actuals ${quarters}`, "3. MDA spending by economic class");
   const classLabels = model.components.map((c) => c.label);
   autoTable(doc, {
-    startY: 90,
+    startY: 92,
     margin: { left: margin, right: margin, top: 50, bottom: 50 },
-    head: [["MDA", ...classLabels.map((l) => `${l}\nspent / approved`)]],
+    head: [["MDA", ...classLabels.map((l) => `${l}\nspent of approved`)]],
     body: model.mdas.map((m) => [
       m.name,
       ...classLabels.map((label) => {
         const c = m.classes.find((cls) => cls.label === label);
         if (!c || c.budget === 0) return c && c.spent > 0 ? `${naira(c.spent)} (no budget)` : "-";
-        return `${naira(c.spent)} / ${naira(c.budget)}  ${formatPct(c.utilisation)}`;
+        return `${formatPct(c.utilisation)}\n${naira(c.spent)} of ${naira(c.budget)}`;
       }),
     ]),
     headStyles,
-    styles: { ...styles, fontSize: 8.5, cellPadding: { top: 3, bottom: 3, left: 6, right: 6 } },
+    styles: { ...styles, fontSize: 8, cellPadding: { top: 4, bottom: 4, left: 4, right: 4 } },
     alternateRowStyles,
-    columnStyles: { 0: { cellWidth: 250 } },
+    columnStyles: { 0: { cellWidth: 130 } },
   });
 }
 
 export function renderExecutiveSummaryPdf(model: ExecutiveSummaryModel): Uint8Array {
-  const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: [W, H] });
+  const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: [W, H] });
   for (const [file, data, style] of [
     ["Inter-Regular.ttf", interRegular, "normal"],
     ["Inter-SemiBold.ttf", interSemiBold, "semibold"],
@@ -762,7 +750,7 @@ export function renderExecutiveSummaryPdf(model: ExecutiveSummaryModel): Uint8Ar
 
   // The first slide links to the detailed tables now that their page is known.
   doc.setPage(1);
-  button(doc, `Detailed tables (page ${tablesStart})`, 340 + 52 + 266, 432, 230, 42, { pageNumber: tablesStart }, "outline", "table");
+  button(doc, `Detailed tables (page ${tablesStart})`, M, COVER_BUTTON_Y + COVER_BUTTON_H + 12, COVER_BUTTON_W, COVER_BUTTON_H, { pageNumber: tablesStart }, "outline", "table");
 
   const pageCount = doc.getNumberOfPages();
   const issue = `${MONTH_NAMES[model.issue.month - 1]} ${model.issue.year}`;
