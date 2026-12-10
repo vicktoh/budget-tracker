@@ -45,3 +45,11 @@ env:
     secret: WHATSAPP_WEBHOOK_VERIFY_TOKEN
     availability:
       - RUNTIME
+  - variable: WHATSAPP_ACCESS_TOKEN
+    secret: WHATSAPP_ACCESS_TOKEN
+    availability:
+      - RUNTIME
+  - variable: WHATSAPP_APP_SECRET
+    secret: WHATSAPP_APP_SECRET
+    availability:
+      - RUNTIME
