@@ -31,3 +31,8 @@ env:
     secret: NOTIFICATIONS_CRON_SECRET
     availability:
       - RUNTIME
+  # WhatsApp (docs/whatsapp.md). Sending stays off until WHATSAPP_MODE is set.
+  - variable: WHATSAPP_WEBHOOK_VERIFY_TOKEN
+    secret: WHATSAPP_WEBHOOK_VERIFY_TOKEN
+    availability:
+      - RUNTIME
