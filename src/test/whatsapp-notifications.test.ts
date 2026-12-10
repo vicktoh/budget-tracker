@@ -116,7 +116,7 @@ describe("templates", () => {
       to: "2348031234567",
       type: "template",
       template: {
-        name: "mda_monthly_entries_reminder",
+        name: "kano_health_budget_returns_reminder",
         language: { code: "en" },
         components: [
           {
@@ -133,10 +133,12 @@ describe("templates", () => {
     });
     expect(renderWhatsAppText(message)).toBe(
       [
-        "Hello Amina. The Kano Health Budget platform has no funding or expenditure entries from Hospital Management Board for October 2026. Please record the entries for these months on the platform.",
+        "Kano Health Budget returns reminder",
+        "",
+        "Hello Amina, there are no funding or expenditure returns from Hospital Management Board for October 2026 on the platform yet. Please record them.",
         "",
         "Reply STOP to stop these messages",
-        "[Record entries: https://kanohealthbudget.org/expenditure/new]",
+        "[Record returns: https://kanohealthbudget.org/expenditure/new]",
       ].join("\n"),
     );
   });
@@ -167,17 +169,21 @@ describe("executive summary on WhatsApp", () => {
     memberships: [],
   });
 
-  it("carries the summary's own figures and its PDF", () => {
+  it("is titled as the performance report for the month, with the PDF attached", () => {
     const message = executiveSummaryWhatsApp(summary);
     expect(message.documentFilename).toBe(summary.pdfFilename);
-    expect(message.bodyParams[0]).toBe("November 2026");
-    expect(message.bodyParams[1]).toBe("2026");
-    expect(message.bodyParams[9]).toBe(String(summary.mdaCount));
-    expect(message.bodyParams[8]).toBe(String(summary.mdas.filter((m) => m.lagging).length));
-    const text = renderWhatsAppText(message);
-    expect(text.startsWith(`[PDF: ${summary.pdfFilename}]`)).toBe(true);
-    expect(text).toContain(`Approved budget: ₦`);
-    expect(text).not.toMatch(/\{\{\d+\}\}/);
+    expect(message.bodyParams).toEqual(["November 2026"]);
+    expect(renderWhatsAppText(message)).toBe(
+      [
+        `[PDF: ${summary.pdfFilename}]`,
+        "",
+        "Kano Health Budget performance report for November 2026.",
+        "",
+        "The full report is attached.",
+        "",
+        "Reply STOP to stop these messages",
+      ].join("\n"),
+    );
   });
 
   it("needs the uploaded PDF to build the request", () => {
@@ -188,7 +194,7 @@ describe("executive summary on WhatsApp", () => {
       type: "header",
       parameters: [{ type: "document", document: { id: "MEDIA-1", filename: summary.pdfFilename } }],
     });
-    expect((request.template.components[1].parameters as unknown[]).length).toBe(10);
+    expect((request.template.components[1].parameters as unknown[]).length).toBe(1);
   });
 });
 
@@ -233,9 +239,7 @@ describe("quarter published alert", () => {
     expect(alert).toMatchObject({ slug: "2026-Q3", periodLabel: "January–September 2026" });
     expect(renderWhatsAppText(quarterPublishedWhatsApp(alert))).toBe(
       [
-        "The Q3 2026 Budget Implementation Report is published on kanohealthbudget.org.",
-        "",
-        "Health sector, January–September 2026: approved budget ₦214.84bn, spent ₦138.96bn, 64.7% of the budget.",
+        "Kano Health Budget performance report for Q3 2026 is now published on kanohealthbudget.org.",
         "",
         "Reply STOP to stop these messages",
         "[View the report: https://kanohealthbudget.org/reports/2026-Q3]",
@@ -243,10 +247,10 @@ describe("quarter published alert", () => {
     );
   });
 
-  it("says when the report has no health-sector figures", () => {
+  it("needs no health-sector figures: the message only names the quarter", () => {
     const alert = quarterAlertFrom(report({ quarter: 4, slug: "2026-Q4" }), null);
     const text = renderWhatsAppText(quarterPublishedWhatsApp(alert));
-    expect(text).toContain("Health sector, full year 2026: approved budget not in the report, spent not in the report");
+    expect(text).toContain("Kano Health Budget performance report for Q4 2026 is now published");
   });
 });
 
@@ -385,7 +389,7 @@ describe("channel mode and recording", () => {
     const { service, upserts } = fakeService();
     vi.stubEnv("WHATSAPP_MODE", "");
     const off = await recordWhatsApp(service, "quarter_published", planned, [], { dryRun: false });
-    expect(off).toMatchObject({ mode: "off", recorded: 0, template: "quarter_report_published" });
+    expect(off).toMatchObject({ mode: "off", recorded: 0, template: "kano_health_budget_quarter_report" });
     expect(off.messages).toEqual([
       expect.objectContaining({ to: "Hon. Commissioner", label: "Commissioner", phone: "+234 803 *** 4567" }),
     ]);
@@ -404,7 +408,7 @@ describe("channel mode and recording", () => {
     expect(upserts[0][0]).toMatchObject({
       status: "dry_run",
       dedupe_key: "dry_run:whatsapp:quarter_published:2026-Q3:+2348031234567",
-      template_name: "quarter_report_published",
+      template_name: "kano_health_budget_quarter_report",
     });
     expect(upserts[1][0]).toMatchObject({ status: "queued", dedupe_key: "whatsapp:quarter_published:2026-Q3:+2348031234567" });
   });

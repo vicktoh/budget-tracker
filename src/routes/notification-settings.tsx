@@ -63,7 +63,7 @@ function emailOptionsFor(role: AppRole, viewOnly: boolean): Option[] {
         key: "executive_summary_emails",
         title: "Monthly executive summary",
         description:
-          "On the 7th of each month: budget performance, MDAs falling behind and the Budget Implementation Report, with the full report attached as a PDF.",
+          "On the 7th of each month: the Kano Health Budget performance report, with the year to date, the current quarter and which MDAs have sent returns, attached as a PDF.",
       },
     ];
   }
@@ -73,7 +73,7 @@ function emailOptionsFor(role: AppRole, viewOnly: boolean): Option[] {
 const QUARTER_PUBLISHED: Option = {
   key: "whatsapp_quarter_published",
   title: "Quarter published",
-  description: "When a quarter's Budget Implementation Report is published on kanohealthbudget.org, with the health sector's budget and spending.",
+  description: "When a quarter's performance report is published on kanohealthbudget.org, with a link to it.",
 };
 
 export function whatsAppOptionsFor(role: AppRole, viewOnly: boolean): Option[] {
@@ -82,7 +82,7 @@ export function whatsAppOptionsFor(role: AppRole, viewOnly: boolean): Option[] {
       {
         key: "whatsapp_executive_summary",
         title: "Monthly executive summary",
-        description: "On the 7th of each month: budget, releases, spending and MDAs falling behind, with the summary PDF.",
+        description: "On the 7th of each month: the Kano Health Budget performance report as a PDF.",
       },
       QUARTER_PUBLISHED,
     ];

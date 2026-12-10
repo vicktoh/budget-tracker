@@ -40,7 +40,7 @@ vi.mock("@/lib/notifications/entry-comment-email", () => ({ renderEntryCommentEm
 
 const summaryMessage: WhatsAppMessage = {
   template: "executive_summary",
-  bodyParams: Array.from({ length: 10 }, (_, i) => `v${i}`),
+  bodyParams: ["December 2026"],
   buttonParam: null,
   documentFilename: "summary.pdf",
 };
@@ -492,7 +492,7 @@ describe("runQuarterPublishedAlert", () => {
     const run = await runQuarterPublishedAlert({ runDate: RUN_DATE, dryRun: false });
     expect(run.alert).toMatchObject({ budget: null, spent: null, share: null });
     expect(run.whatsapp.error).toContain("down");
-    expect(run.whatsapp.sample).toContain("not in the report");
+    expect(run.whatsapp.sample).toContain("Kano Health Budget performance report for");
   });
 });
 

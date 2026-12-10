@@ -9,7 +9,7 @@
  * Manager (docs/whatsapp.md); the code only fills the numbered blanks.
  */
 import type { ExecutiveSummaryModel } from "@/lib/notifications/executive-summary";
-import { formatDay, formatNairaShort, formatPct, joinList, MONTH_NAMES, monthKey } from "@/lib/notifications/format";
+import { formatDay, joinList, MONTH_NAMES, monthKey } from "@/lib/notifications/format";
 import type { ReminderPeriod } from "@/lib/notifications/monthly-reminder";
 import { periodLabel } from "@/lib/public/model";
 
@@ -92,49 +92,46 @@ export type WhatsAppTemplate = {
   button: { text: string; url: string; example: string } | null;
 };
 
+/**
+ * One template per audience, each opening with a plain "Kano Health Budget"
+ * title. The figures live in the attached report or on the site, so the text
+ * stays short and does not need re-approval when the report changes.
+ * - Commissioners, system admins, Admins and Viewers: the monthly performance report (PDF).
+ * - MDA desk officers: a reminder when their MDA's returns are missing.
+ * - Everyone with WhatsApp on: a quarter's report is published.
+ */
 export const WHATSAPP_TEMPLATES: Record<WhatsAppReport, WhatsAppTemplate> = {
   executive_summary: {
     key: "executive_summary",
-    name: "health_budget_monthly_summary",
+    name: "kano_health_budget_performance_report",
     category: "UTILITY",
-    header: { type: "document", exampleFilename: "Kano-health-budget-summary-2026-11.pdf" },
-    body: [
-      "Kano State health budget summary for {{1}}. Figures are for FY {{2}}, with actuals recorded up to {{3}}.",
-      "",
-      "Approved budget: {{4}}",
-      "Released: {{5}}, {{6}} of the budget",
-      "Spent: {{7}}, {{8}} of the budget",
-      "MDAs falling behind: {{9}} of {{10}}",
-      "",
-      "The full summary is attached.",
-    ].join("\n"),
-    bodyExample: ["November 2026", "2026", "30 Sept 2026", "₦146.20bn", "₦72.10bn", "49.3%", "₦58.10bn", "39.7%", "9", "18"],
+    header: { type: "document", exampleFilename: "Kano-Health-Budget-Summary-December-2026.pdf" },
+    body: ["Kano Health Budget performance report for {{1}}.", "", "The full report is attached."].join("\n"),
+    bodyExample: ["December 2026"],
     footer: WHATSAPP_FOOTER,
     button: null,
   },
   monthly_reminder: {
     key: "monthly_reminder",
-    name: "mda_monthly_entries_reminder",
-    category: "UTILITY",
-    header: null,
-    body:
-      "Hello {{1}}. The Kano Health Budget platform has no funding or expenditure entries from {{2}} for {{3}}. " +
-      "Please record the entries for these months on the platform.",
-    bodyExample: ["Amina", "Hospital Management Board", "October 2026"],
-    footer: WHATSAPP_FOOTER,
-    button: { text: "Record entries", url: `${WHATSAPP_BUTTON_BASE_URL}{{1}}`, example: "expenditure/new" },
-  },
-  quarter_published: {
-    key: "quarter_published",
-    name: "quarter_report_published",
+    name: "kano_health_budget_returns_reminder",
     category: "UTILITY",
     header: null,
     body: [
-      "The {{1}} Budget Implementation Report is published on kanohealthbudget.org.",
+      "Kano Health Budget returns reminder",
       "",
-      "Health sector, {{2}}: approved budget {{3}}, spent {{4}}, {{5}} of the budget.",
+      "Hello {{1}}, there are no funding or expenditure returns from {{2}} for {{3}} on the platform yet. Please record them.",
     ].join("\n"),
-    bodyExample: ["Q3 2026", "January–September 2026", "₦214.84bn", "₦138.96bn", "64.7%"],
+    bodyExample: ["Amina", "Hospital Management Board", "October and November 2026"],
+    footer: WHATSAPP_FOOTER,
+    button: { text: "Record returns", url: `${WHATSAPP_BUTTON_BASE_URL}{{1}}`, example: "expenditure/new" },
+  },
+  quarter_published: {
+    key: "quarter_published",
+    name: "kano_health_budget_quarter_report",
+    category: "UTILITY",
+    header: null,
+    body: "Kano Health Budget performance report for {{1}} is now published on kanohealthbudget.org.",
+    bodyExample: ["Q3 2026"],
     footer: WHATSAPP_FOOTER,
     button: { text: "View the report", url: `${WHATSAPP_BUTTON_BASE_URL}reports/{{1}}`, example: "2026-Q3" },
   },
@@ -231,26 +228,7 @@ export function buildTemplateRequest(msg: WhatsAppMessage, to: string, documentI
 // ---------------------------------------------------------------------------
 
 export function executiveSummaryWhatsApp(model: ExecutiveSummaryModel): WhatsAppMessage {
-  const { totals } = model;
-  // With no actuals yet, say so rather than inventing a date.
-  const through = model.dataThrough ? formatDay(model.dataThrough) : "(none recorded)";
-  return message(
-    "executive_summary",
-    [
-      `${MONTH_NAMES[model.issue.month - 1]} ${model.issue.year}`,
-      String(model.fiscalYear),
-      through,
-      formatNairaShort(totals.budget),
-      formatNairaShort(totals.released),
-      formatPct(totals.releaseRate),
-      formatNairaShort(totals.spent),
-      formatPct(totals.utilisation),
-      String(model.mdas.filter((mda) => mda.lagging).length),
-      String(model.mdaCount),
-    ],
-    null,
-    model.pdfFilename,
-  );
+  return message("executive_summary", [`${MONTH_NAMES[model.issue.month - 1]} ${model.issue.year}`], null, model.pdfFilename);
 }
 
 /** "October 2026"; "August and September 2026". */
@@ -313,19 +291,7 @@ export function quarterAlertFrom(
 }
 
 export function quarterPublishedWhatsApp(alert: QuarterAlert): WhatsAppMessage {
-  const missing = "not in the report";
-  return message(
-    "quarter_published",
-    [
-      `Q${alert.quarter} ${alert.fiscalYear}`,
-      alert.periodLabel,
-      alert.budget === null ? missing : formatNairaShort(alert.budget),
-      alert.spent === null ? missing : formatNairaShort(alert.spent),
-      alert.share === null ? missing : formatPct(alert.share),
-    ],
-    alert.slug,
-    null,
-  );
+  return message("quarter_published", [`Q${alert.quarter} ${alert.fiscalYear}`], alert.slug, null);
 }
 
 // ---------------------------------------------------------------------------
