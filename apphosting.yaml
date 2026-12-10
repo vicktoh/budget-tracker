@@ -31,7 +31,16 @@ env:
     secret: NOTIFICATIONS_CRON_SECRET
     availability:
       - RUNTIME
-  # WhatsApp (docs/whatsapp.md). Sending stays off until WHATSAPP_MODE is set.
+  # WhatsApp (docs/whatsapp.md). dry_run records each message in
+  # whatsapp_delivery_events without sending; set "live" to send.
+  - variable: WHATSAPP_MODE
+    value: "dry_run"
+    availability:
+      - RUNTIME
+  - variable: WHATSAPP_PHONE_NUMBER_ID
+    value: "1454521927745356"
+    availability:
+      - RUNTIME
   - variable: WHATSAPP_WEBHOOK_VERIFY_TOKEN
     secret: WHATSAPP_WEBHOOK_VERIFY_TOKEN
     availability:
