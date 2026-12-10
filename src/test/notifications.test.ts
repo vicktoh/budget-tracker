@@ -220,7 +220,7 @@ describe("executive summary", () => {
     expect(summary.issue.key).toBe("2026-10");
     expect(summary.quarter).toMatchObject({ quarter: 3, year: 2026, months: [7, 8, 9], released: 0, spent: 0, published: false });
     expect(summary.subject).toBe(
-      `October summary: ${(summary.totals.utilisation! * 100).toFixed(1)}% of FY2026 health budget spent; 2 MDAs have no Q3 returns`,
+      `Kano Health Budget performance report, October 2026: ${(summary.totals.utilisation! * 100).toFixed(1)}% of FY2026 budget spent; Q3 entries from ${summary.returns.length - 2} of ${summary.returns.length} MDAs`,
     );
   });
 
@@ -263,8 +263,8 @@ describe("executive summary", () => {
     const model = build(withEarlyQ3);
     const email = renderExecutiveSummaryEmail(model);
     const text = htmlToText(email.html);
-    expect(model.pdfFilename).toBe("Kano-Health-Budget-Summary-October-2026.pdf");
-    expect(text).toContain("The attached slides (Kano-Health-Budget-Summary-October-2026.pdf)");
+    expect(model.pdfFilename).toBe("Kano-Health-Budget-Performance-Report-October-2026.pdf");
+    expect(text).toContain("The attached report (Kano-Health-Budget-Performance-Report-October-2026.pdf)");
     expect(text).toContain("1 of 2");
     expect(email.html).toContain("/admin/reports?fy=2026&amp;q=3");
     expect(email.html).not.toContain("mailto:amina");

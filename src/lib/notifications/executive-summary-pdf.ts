@@ -1,13 +1,14 @@
 /**
- * The PDF attached to the monthly summary: a short briefing deck (16:9 pages,
- * one message per page, the message written as the page title) followed by the
- * detailed Budget Implementation Report tables, which the first slide links to.
+ * The PDF attached to the monthly summary: the Kano Health Budget performance
+ * report. A short deck (16:9 pages) whose headings state what each page shows,
+ * without judgement, then one card per MDA (year to date, the current quarter,
+ * its returns and desk officers), then the detailed tables the cover links to.
  * Built server-side with jsPDF + autotable as vector text, set in Inter (embedded,
  * so ₦ renders properly), with the Kano State seal and simple vector icons.
  */
 import { GState, jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
-import type { ExecutiveSummaryModel, MdaReturn } from "@/lib/notifications/executive-summary";
+import type { ExecutiveSummaryMda, ExecutiveSummaryModel, MdaReturn } from "@/lib/notifications/executive-summary";
 import { formatPct, joinList, MONTH_NAMES } from "@/lib/notifications/format";
 import { interBold, interRegular, interSemiBold } from "@/lib/notifications/pdf-assets/inter";
 import { kanoSealPng } from "@/lib/notifications/pdf-assets/kano-seal";
@@ -27,23 +28,30 @@ const BODY: RGB = [55, 65, 81];
 const MUTED: RGB = [107, 114, 128];
 const LINE: RGB = [229, 231, 235];
 const CARD: RGB = [246, 247, 246];
-const RED: RGB = [190, 30, 45];
-const RED_TINT: RGB = [253, 236, 236];
-const AMBER: RGB = [196, 110, 0];
-const AMBER_TINT: RGB = [254, 243, 224];
 const GREEN_DARK: RGB = [14, 74, 37];
+/** Neutral status colours: facts, not warnings. */
+const BLUE: RGB = [37, 99, 160];
+const BLUE_TINT: RGB = [233, 241, 250];
+const SLATE: RGB = [100, 116, 139];
+const SLATE_TINT: RGB = [241, 243, 246];
 
 /** 16:9 slide in points. */
 const W = 960;
 const H = 540;
 const M = 56;
 
-const STATUS: Record<MdaReturn["status"], { colour: RGB; tint: RGB; label: string; icon: "check" | "clock" | "cross" }> = {
-  both: { colour: GREEN, tint: GREEN_TINT, label: "Both in", icon: "check" },
-  funding_only: { colour: AMBER, tint: AMBER_TINT, label: "Funding only", icon: "clock" },
-  expenditure_only: { colour: AMBER, tint: AMBER_TINT, label: "Spending only", icon: "clock" },
-  none: { colour: RED, tint: RED_TINT, label: "Nothing yet", icon: "cross" },
+const STATUS: Record<MdaReturn["status"], { colour: RGB; tint: RGB; label: string }> = {
+  both: { colour: GREEN, tint: GREEN_TINT, label: "Funding and spending" },
+  funding_only: { colour: BLUE, tint: BLUE_TINT, label: "Funding only" },
+  expenditure_only: { colour: BLUE, tint: BLUE_TINT, label: "Spending only" },
+  none: { colour: SLATE, tint: SLATE_TINT, label: "No entries yet" },
 };
+
+/** A small filled dot, the status marker used in legends, tiles and cards. */
+function dot(doc: jsPDF, x: number, y: number, r: number, color: RGB) {
+  doc.setFillColor(...color);
+  doc.circle(x, y, r, "F");
+}
 
 /** Amount without the currency sign: 139.77bn, 808.5m, 148,000. */
 function amount(value: number): string {
@@ -305,16 +313,18 @@ function monthList(months: number[], short = false): string {
   return joinList(months.map((m) => (short ? MONTH_NAMES[m - 1].slice(0, 3) : MONTH_NAMES[m - 1])));
 }
 
-/** What is still missing for an MDA, in plain words. */
-function missingText(r: MdaReturn, months: number[]): string {
-  const funding = months.filter((m) => !r.fundingMonths.includes(m));
-  const spending = months.filter((m) => !r.expenditureMonths.includes(m));
-  if (funding.length === months.length && spending.length === months.length) return `Nothing sent for ${monthList(months)}`;
-  if (funding.length && funding.length === spending.length && funding.every((m) => spending.includes(m))) return `Nothing sent for ${monthList(funding)}`;
-  if (funding.length && spending.length) return `Funding missing for ${monthList(funding, true)} · spending for ${monthList(spending, true)}`;
-  if (funding.length) return `Funding missing for ${monthList(funding)}`;
-  if (spending.length) return `Spending missing for ${monthList(spending)}`;
-  return "";
+/** What an MDA has entered for the quarter so far, in plain words. */
+function returnsText(r: MdaReturn, months: number[]): string {
+  const noFunding = months.filter((m) => !r.fundingMonths.includes(m));
+  const noSpending = months.filter((m) => !r.expenditureMonths.includes(m));
+  if (!noFunding.length && !noSpending.length) return `Funding and spending entered for ${monthList(months, true)}`;
+  if (noFunding.length === months.length && noSpending.length === months.length) return `No entries for ${monthList(months)}`;
+  if (noFunding.length && noFunding.length === noSpending.length && noFunding.every((m) => noSpending.includes(m))) return `No entries for ${monthList(noFunding)}`;
+  const parts: string[] = [];
+  if (noFunding.length) parts.push(`no funding entries for ${monthList(noFunding, true)}`);
+  if (noSpending.length) parts.push(`no spending entries for ${monthList(noSpending, true)}`);
+  const text = parts.join(" · ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 // ---------------------------------------------------------------------------
@@ -325,7 +335,7 @@ type Context = { doc: jsPDF; model: ExecutiveSummaryModel; quarterLabel: string;
 
 function coverSlide({ doc, model, quarterLabel, monthsLabel, soFar }: Context, reportsUrl: string) {
   const { totals, quarter, returns } = model;
-  const none = returns.filter((r) => r.status === "none").length;
+  const entered = returns.filter((r) => r.status !== "none").length;
   const panel = 340;
 
   // Left: green panel with the seal and the title.
@@ -339,7 +349,7 @@ function coverSlide({ doc, model, quarterLabel, monthsLabel, soFar }: Context, r
   seal(doc, 44 + 52 - 38, 98 - 38 * SEAL_RATIO, 76);
   put(doc, "KANO STATE GOVERNMENT", 44, 190, { size: 10, semi: true, color: GREEN_PALE, spacing: 1.1 });
   put(doc, "Health budget", 44, 236, { size: 34, bold: true, color: WHITE });
-  put(doc, "monthly briefing", 44, 274, { size: 34, bold: true, color: WHITE });
+  put(doc, "performance report", 44, 274, { size: 30, bold: true, color: WHITE });
   put(doc, `${MONTH_NAMES[model.issue.month - 1]} ${model.issue.year}`, 44, 310, { size: 17, semi: true, color: WHITE });
   wrap(doc, `FY${model.fiscalYear} to date, and ${quarterLabel} (${monthsLabel}${soFar})`, panel - 88, 11.5, false, 3).forEach((line, i) =>
     put(doc, line, 44, H - 74 + i * 16, { size: 11.5, color: GREEN_PALE }),
@@ -354,7 +364,7 @@ function coverSlide({ doc, model, quarterLabel, monthsLabel, soFar }: Context, r
       tint: GREEN_TINT,
       colour: GREEN,
       draw: (nx, y) => put(doc, formatPct(totals.utilisation), nx, y, { size: 42, bold: true, color: GREEN }),
-      text: [`of the FY${model.fiscalYear} health budget`, "has been spent"],
+      text: [`of the FY${model.fiscalYear} health budget`, "spent, year to date"],
     },
     {
       icon: "coins",
@@ -364,11 +374,11 @@ function coverSlide({ doc, model, quarterLabel, monthsLabel, soFar }: Context, r
       text: [`spent by MDAs in ${quarterLabel}`, `${monthsLabel}${soFar}`],
     },
     {
-      icon: none ? "alert" : "check",
-      tint: none ? RED_TINT : GREEN_TINT,
-      colour: none ? RED : GREEN,
-      draw: (nx, y) => put(doc, `${none} of ${returns.length}`, nx, y, { size: 42, bold: true, color: none ? RED : GREEN }),
-      text: ["MDAs have sent no", `${quarterLabel} returns yet`],
+      icon: "building",
+      tint: GREEN_TINT,
+      colour: GREEN,
+      draw: (nx, y) => put(doc, `${entered} of ${returns.length}`, nx, y, { size: 42, bold: true, color: GREEN }),
+      text: ["MDAs with entries", `for ${quarterLabel}`],
     },
   ];
   rows.forEach((row, i) => {
@@ -389,7 +399,7 @@ function coverSlide({ doc, model, quarterLabel, monthsLabel, soFar }: Context, r
 
 function yearSlide({ doc, model }: Context) {
   const { totals } = model;
-  const top = header(doc, `Year to date · FY${model.fiscalYear}`, `${formatPct(totals.utilisation)} of the budget has been spent`);
+  const top = header(doc, `Year to date · FY${model.fiscalYear}`, `Budget performance, FY${model.fiscalYear} to date`);
 
   // One bar: the approved budget, with what was released and spent inside it.
   const barY = top + 26;
@@ -433,9 +443,9 @@ function quarterSlide({ doc, model, quarterLabel, monthsLabel, soFar }: Context)
   const spenders = returns.filter((r) => r.expenditure > 0).sort((a, b) => b.expenditure - a.expenditure);
   const top = header(
     doc,
-    `${quarterLabel} on its own · ${monthsLabel}${soFar}`,
-    spenders.length ? `Only ${spenders.length === 1 ? "1 MDA has" : `${spenders.length} MDAs have`} recorded ${quarterLabel.split(" ")[0]} spending` : `No ${quarterLabel.split(" ")[0]} spending recorded yet`,
-    `Out of ${returns.length} MDAs. Figures are what MDAs have entered on the platform.`,
+    `${quarterLabel} · ${monthsLabel}${soFar}`,
+    `${quarterLabel} releases and spending`,
+    `As entered by MDAs on the platform. ${spenders.length} of ${returns.length} MDAs have spending entries for the quarter.`,
   );
 
   // Left: the two quarter numbers.
@@ -457,9 +467,9 @@ function quarterSlide({ doc, model, quarterLabel, monthsLabel, soFar }: Context)
   const rx = M + lw + 48;
   const rw = W - M - rx;
   icon(doc, "chart", rx, top + 30, 16, GREEN);
-  put(doc, `Who recorded spending`, rx + 24, top + 44, { size: 14, semi: true, color: BODY });
+  put(doc, `Spending by MDA`, rx + 24, top + 44, { size: 14, semi: true, color: BODY });
   if (!spenders.length) {
-    put(doc, "Nobody yet.", rx, top + 80, { size: 14, color: MUTED });
+    put(doc, "No spending entered for the quarter yet.", rx, top + 80, { size: 14, color: MUTED });
     return;
   }
   const shown = spenders.slice(0, 5);
@@ -477,146 +487,155 @@ function quarterSlide({ doc, model, quarterLabel, monthsLabel, soFar }: Context)
   if (spenders.length > shown.length) put(doc, `and ${spenders.length - shown.length} more`, rx, top + 82 + shown.length * 58, { size: 12, color: MUTED });
 }
 
-function returnsSlide({ doc, model, quarterLabel, monthsLabel, soFar }: Context) {
-  const { returns } = model;
-  const count = (s: MdaReturn["status"][]) => returns.filter((r) => s.includes(r.status)).length;
-  const both = count(["both"]);
-  const partial = count(["funding_only", "expenditure_only"]);
-  const none = count(["none"]);
-  const top = header(
-    doc,
-    `${quarterLabel} returns · ${monthsLabel}${soFar}`,
-    none ? `${none} of ${returns.length} MDAs have sent nothing for ${quarterLabel.split(" ")[0]}` : `Every MDA has sent something for ${quarterLabel.split(" ")[0]}`,
-  );
+/** Year-to-date figures for an MDA, from the performance table. */
+function ytdFor(model: ExecutiveSummaryModel, r: MdaReturn): ExecutiveSummaryMda | undefined {
+  return model.mdas.find((m) => m.id === r.id);
+}
 
-  // Legend as three counters.
-  const legend = [
-    { colour: RED, n: none, text: "nothing yet", icon: STATUS.none.icon },
-    { colour: AMBER, n: partial, text: "funding or spending only", icon: STATUS.funding_only.icon },
-    { colour: GREEN, n: both, text: "funding and spending in", icon: STATUS.both.icon },
+function legend(doc: jsPDF, returns: MdaReturn[], x: number, y: number) {
+  const items: Array<{ colour: RGB; n: number; text: string }> = [
+    { colour: GREEN, n: returns.filter((r) => r.status === "both").length, text: STATUS.both.label },
+    { colour: BLUE, n: returns.filter((r) => r.status === "funding_only" || r.status === "expenditure_only").length, text: "Funding or spending only" },
+    { colour: SLATE, n: returns.filter((r) => r.status === "none").length, text: STATUS.none.label },
   ];
-  let lx = M;
-  legend.forEach((l) => {
-    badge(doc, l.icon, lx, top, 22, l.colour, WHITE);
-    const nw = put(doc, String(l.n), lx + 30, top + 18, { size: 18, bold: true, color: l.colour });
-    const tw = put(doc, l.text, lx + 36 + nw, top + 17, { size: 12.5, color: BODY });
-    lx += 36 + nw + tw + 36;
+  let lx = x;
+  items.forEach((l) => {
+    dot(doc, lx + 6, y - 5, 6, l.colour);
+    const nw = put(doc, String(l.n), lx + 20, y, { size: 16, bold: true, color: INK });
+    const tw = put(doc, l.text, lx + 26 + nw, y - 1, { size: 12, color: BODY });
+    lx += 26 + nw + tw + 32;
   });
+}
 
-  // One tile per MDA, worst first.
+/** Every MDA as a tile: its Q4 entries, spending so far this year and in the quarter. */
+function submissionsSlide({ doc, model, quarterLabel, monthsLabel, soFar }: Context) {
+  const { returns } = model;
+  const q = quarterLabel.split(" ")[0];
+  const top = header(doc, `${quarterLabel} · ${monthsLabel}${soFar}`, `MDA submissions for ${quarterLabel}`);
+  legend(doc, returns, M, top + 8);
+
   const cols = 7;
   const gap = 10;
   const tw = (W - 2 * M - gap * (cols - 1)) / cols;
-  const th = 74;
-  const gridY = top + 44;
+  const th = 98;
+  const gridY = top + 26;
   returns.forEach((r, i) => {
     const s = STATUS[r.status];
+    const ytd = ytdFor(model, r);
     const x = M + (i % cols) * (tw + gap);
     const y = gridY + Math.floor(i / cols) * (th + gap);
-    card(doc, x, y, tw, th, s.tint);
+    card(doc, x, y, tw, th, CARD);
     doc.setFillColor(...s.colour);
-    doc.roundedRect(x, y, tw, 5, 2.5, 2.5, "F");
-    doc.rect(x, y + 2.5, tw, 2.5, "F");
-    wrap(doc, r.short, tw - 20, 10, true, 3).forEach((line, j) => put(doc, line, x + 10, y + 24 + j * 12.5, { size: 10, bold: true, color: INK }));
-    badge(doc, s.icon, x + 9, y + th - 22, 14, s.colour, WHITE);
-    put(doc, s.label, x + 28, y + th - 11, { size: 8.5, semi: true, color: s.colour });
+    doc.roundedRect(x, y, tw, 4, 2, 2, "F");
+    doc.rect(x, y + 2, tw, 2, "F");
+    wrap(doc, r.short, tw - 18, 9.5, true, 2).forEach((line, j) => put(doc, line, x + 9, y + 21 + j * 12, { size: 9.5, bold: true, color: INK }));
+    // Year to date: % of budget spent, with a thin bar.
+    const share = ytd?.utilisation ?? null;
+    put(doc, "Spent YTD", x + 9, y + 54, { size: 7.5, color: MUTED });
+    put(doc, formatPct(share), x + tw - 9, y + 54, { size: 8.5, bold: true, color: INK, align: "right" });
+    doc.setFillColor(...LINE);
+    doc.roundedRect(x + 9, y + 59, tw - 18, 4, 2, 2, "F");
+    if (share && share > 0) {
+      doc.setFillColor(...GREEN);
+      doc.roundedRect(x + 9, y + 59, Math.max(4, (tw - 18) * Math.min(1, share)), 4, 2, 2, "F");
+    }
+    put(doc, `${q} spent`, x + 9, y + 76, { size: 7.5, color: MUTED });
+    put(doc, r.expenditure > 0 ? naira(r.expenditure) : "—", x + tw - 9, y + 76, { size: 8.5, bold: true, color: INK, align: "right" });
+    dot(doc, x + 12, y + th - 10, 3, s.colour);
+    put(doc, s.label, x + 19, y + th - 7.5, { size: 7.5, semi: true, color: s.colour });
   });
-  note(doc, "A month counts when the MDA has recorded at least one entry dated in it. The next pages name each MDA's desk officers, with a button to email them.");
+  note(doc, `Spent YTD: FY${model.fiscalYear} spending as a share of the MDA's approved budget. A month counts as entered when the MDA has at least one entry dated in it.`);
 }
 
-/** Each MDA with something missing, its desk officers by name (each name a mailto link), and an Email button. */
-function followUpSlides(ctx: Context) {
-  const { doc, model, quarterLabel } = ctx;
+/** One card per MDA: year to date, the quarter, its returns and its desk officers (each name a mailto link). */
+function mdaCardSlides(ctx: Context) {
+  const { doc, model, quarterLabel, monthsLabel, soFar } = ctx;
   const months = model.quarter.months;
-  const items = model.returns.filter((r) => r.contacts.length && missingText(r, months) !== "");
+  const q = quarterLabel.split(" ")[0];
+  const items = model.returns;
   if (!items.length) return;
   const perSlide = 6;
   const pages = Math.ceil(items.length / perSlide);
   const gap = 16;
   const cw = (W - 2 * M - gap) / 2;
-  const ch = 108;
+  const ch = 120;
 
   for (let page = 0; page < pages; page += 1) {
     doc.addPage();
     const top = header(
       doc,
-      `${quarterLabel} returns · who to follow up${pages > 1 ? ` · ${page + 1} of ${pages}` : ""}`,
-      `${items.length} MDAs to follow up`,
-      "Tap Email to write to all of an MDA's desk officers, or tap a name to write to one.",
+      `MDA by MDA · FY${model.fiscalYear} to date and ${quarterLabel}${pages > 1 ? ` · ${page + 1} of ${pages}` : ""}`,
+      "Budget performance and returns by MDA",
     );
     items.slice(page * perSlide, (page + 1) * perSlide).forEach((r, i) => {
+      const s = STATUS[r.status];
+      const ytd = ytdFor(model, r);
       const x = M + (i % 2) * (cw + gap);
-      const y = top + 6 + Math.floor(i / 2) * (ch + 12);
-      card(doc, x, y, cw, ch, CARD, r.status === "none" ? RED : AMBER);
-      const tone = r.status === "none" ? RED : AMBER;
-      const name = mdaName(doc, r, cw - 150, 13.5);
-      put(doc, name.text, x + 22, y + 28, { size: name.size, bold: true });
-      icon(doc, r.status === "none" ? "cross" : "clock", x + 22, y + 38, 12, tone);
-      const missing = fit(doc, missingText(r, months), cw - 166, 10.5, false);
-      put(doc, missing.text, x + 40, y + 48, { size: missing.size, semi: true, color: tone });
-      button(doc, "Email", x + cw - 108, y + 12, 92, 30, { url: mailto(r, quarterLabel) }, "filled", "mail");
+      const y = top + 4 + Math.floor(i / 2) * (ch + 8);
+      card(doc, x, y, cw, ch, CARD, s.colour);
+      const hasEmail = r.contacts.length > 0;
+      const name = mdaName(doc, r, cw - (hasEmail ? 140 : 40), 13);
+      put(doc, name.text, x + 20, y + 25, { size: name.size, bold: true });
+      if (hasEmail) button(doc, "Email", x + cw - 100, y + 10, 84, 26, { url: mailto(r, quarterLabel) }, "outline", "mail");
 
-      badge(doc, "user", x + 22, y + 61, 15, GREEN_TINT, GREEN);
-      put(doc, r.contacts.length === 1 ? "DESK OFFICER" : "DESK OFFICERS", x + 43, y + 72, { size: 8.5, semi: true, color: MUTED, spacing: 0.6 });
-      // Names flow across up to two lines; each is its own link.
-      let nx = x + 22;
-      let line = 0;
-      const maxX = x + cw - 18;
+      // Returns for the quarter.
+      dot(doc, x + 24, y + 39, 3.5, s.colour);
+      const returnsLine = fit(doc, `${quarterLabel}: ${returnsText(r, months)}`, cw - (hasEmail ? 150 : 60), 10, false);
+      put(doc, returnsLine.text, x + 33, y + 42.5, { size: returnsLine.size, semi: true, color: BODY });
+
+      // Two figure columns: year to date, and the quarter.
+      const colW = (cw - 40) / 2;
+      const fx = x + 20;
+      const fy = y + 62;
+      put(doc, `SPENT, FY${model.fiscalYear} TO DATE`, fx, fy, { size: 7.5, semi: true, color: MUTED, spacing: 0.5 });
+      if (ytd && ytd.budget > 0) {
+        const pw = put(doc, formatPct(ytd.utilisation), fx, fy + 18, { size: 14, bold: true, color: INK });
+        put(doc, `${naira(ytd.spent)} of ${naira(ytd.budget)}`, fx + pw + 8, fy + 17, { size: 9.5, color: BODY });
+        doc.setFillColor(...LINE);
+        doc.roundedRect(fx, fy + 24, colW - 16, 4, 2, 2, "F");
+        if ((ytd.utilisation ?? 0) > 0) {
+          doc.setFillColor(...GREEN);
+          doc.roundedRect(fx, fy + 24, Math.max(4, (colW - 16) * Math.min(1, ytd.utilisation ?? 0)), 4, 2, 2, "F");
+        }
+      } else {
+        put(doc, ytd ? `${naira(ytd.spent)} (no approved budget)` : "—", fx, fy + 17, { size: 10, color: BODY });
+      }
+      const qx = fx + colW;
+      put(doc, `${q} SPENDING · ${monthsLabel.toUpperCase()}${soFar.toUpperCase()}`, qx, fy, { size: 7.5, semi: true, color: MUTED, spacing: 0.5 });
+      if (r.expenditure > 0) {
+        const mw = money(doc, r.expenditure, qx, fy + 18, { size: 14 });
+        if (r.funding > 0) put(doc, `${naira(r.funding)} released`, qx + mw + 8, fy + 17, { size: 9.5, color: BODY });
+      } else {
+        put(doc, `No ${q} spending entered`, qx, fy + 17, { size: 10, color: MUTED });
+      }
+
+      // Desk officers.
+      const dy = y + ch - 14;
+      badge(doc, "user", x + 20, dy - 10, 13, GREEN_TINT, GREEN);
+      if (!hasEmail) {
+        put(doc, "No desk officer on the platform yet", x + 39, dy, { size: 10, color: MUTED });
+        return;
+      }
+      let nx = x + 39;
+      const maxX = x + cw - 16;
       for (let k = 0; k < r.contacts.length; k += 1) {
         const c = r.contacts[k];
         const label = k < r.contacts.length - 1 ? `${c.name},` : c.name;
-        const lw = width(doc, label, 11.5, false);
-        if (nx + lw > maxX && nx > x + 22) {
-          line += 1;
-          nx = x + 22;
-        }
-        if (line > 1) {
-          put(doc, `+${r.contacts.length - k} more`, x + cw - 18, y + 90 + 15, { size: 11, color: MUTED, align: "right" });
+        const lw = width(doc, label, 10.5, false);
+        if (nx + lw > maxX) {
+          put(doc, `+${r.contacts.length - k} more`, maxX, dy, { size: 10, color: MUTED, align: "right" });
           break;
         }
-        const ly = y + 90 + line * 15;
-        put(doc, label, nx, ly, { size: 11.5, color: INK });
-        const nameW = width(doc, c.name, 11.5, false);
+        put(doc, label, nx, dy, { size: 10.5, color: INK });
+        const nameW = width(doc, c.name, 10.5, false);
         doc.setDrawColor(...GREEN_PALE);
         doc.setLineWidth(0.8);
-        doc.line(nx, ly + 2.5, nx + nameW, ly + 2.5);
-        doc.link(nx, ly - 11, nameW, 15, { url: `mailto:${c.email}?subject=${subjectFor(r, quarterLabel)}` });
+        doc.line(nx, dy + 2.5, nx + nameW, dy + 2.5);
+        doc.link(nx, dy - 10, nameW, 14, { url: `mailto:${c.email}?subject=${subjectFor(r, quarterLabel)}` });
         nx += lw + 6;
       }
     });
   }
-}
-
-/** MDAs with no desk officer on the platform: nobody there can enter their returns. */
-function noOfficerSlide(ctx: Context) {
-  const { doc, model, quarterLabel } = ctx;
-  const items = model.returns.filter((r) => !r.contacts.length);
-  if (!items.length) return;
-  doc.addPage();
-  const top = header(
-    doc,
-    `${quarterLabel} returns · no one to contact`,
-    `${items.length} ${items.length === 1 ? "MDA has" : "MDAs have"} no desk officer on the platform`,
-    "No one can record their returns until a desk officer is added for each.",
-  );
-  const cols = 3;
-  const gap = 14;
-  const tw = (W - 2 * M - gap * (cols - 1)) / cols;
-  const th = 62;
-  items.slice(0, 15).forEach((r, i) => {
-    const s = STATUS[r.status];
-    const x = M + (i % cols) * (tw + gap);
-    const y = top + 10 + Math.floor(i / cols) * (th + gap);
-    card(doc, x, y, tw, th, RED_TINT);
-    badge(doc, "user", x + 14, y + 14, 34, WHITE, RED);
-    doc.setFillColor(...WHITE);
-    doc.circle(x + 44, y + 44, 8.5, "F");
-    badge(doc, "cross", x + 37, y + 37, 14, RED, WHITE);
-    const name = fit(doc, r.short, tw - 76, 12.5, true);
-    put(doc, name.text, x + 60, y + 28, { size: name.size, bold: true });
-    const bw = money(doc, r.budget, x + 60, y + 46, { size: 10.5, bold: false, color: MUTED });
-    put(doc, `budget · ${s.label.toLowerCase()}`, x + 60 + bw + 4, y + 46, { size: 10.5, color: MUTED });
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -734,9 +753,8 @@ export function renderExecutiveSummaryPdf(model: ExecutiveSummaryModel): Uint8Ar
   doc.addPage();
   quarterSlide(ctx);
   doc.addPage();
-  returnsSlide(ctx);
-  followUpSlides(ctx);
-  noOfficerSlide(ctx);
+  submissionsSlide(ctx);
+  mdaCardSlides(ctx);
   const tablesStart = doc.getNumberOfPages() + 1;
   detailedTables(doc, model);
 
@@ -748,7 +766,7 @@ export function renderExecutiveSummaryPdf(model: ExecutiveSummaryModel): Uint8Ar
   const issue = `${MONTH_NAMES[model.issue.month - 1]} ${model.issue.year}`;
   for (let page = 2; page <= pageCount; page += 1) {
     doc.setPage(page);
-    put(doc, `Kano Health Budget · ${issue} briefing`, M, H - 24, { size: 8.5, color: MUTED });
+    put(doc, `Kano Health Budget · performance report · ${issue}`, M, H - 24, { size: 8.5, color: MUTED });
     put(doc, `${page} / ${pageCount}`, W - M, H - 24, { size: 8.5, color: MUTED, align: "right" });
   }
 

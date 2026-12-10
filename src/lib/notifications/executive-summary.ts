@@ -22,7 +22,6 @@ import {
   link,
   meterTiles,
   paragraph,
-  RED,
   type RenderedEmail,
 } from "@/lib/notifications/email-layout";
 import {
@@ -333,8 +332,8 @@ export function buildExecutiveSummary(input: {
     appUrl,
     issue,
     fiscalYear,
-    subject: `${issueMonthName} summary: ${formatPct(totals.utilisation)} of FY${fiscalYear} health budget spent; ${noReturns} MDAs have no Q${currentQuarter} returns`,
-    headline: `FY${fiscalYear} health budget: ${formatPct(totals.utilisation)} spent so far`,
+    subject: `Kano Health Budget performance report, ${issueMonthName} ${issue.year}: ${formatPct(totals.utilisation)} of FY${fiscalYear} budget spent; Q${currentQuarter} entries from ${returns.length - noReturns} of ${returns.length} MDAs`,
+    headline: `FY${fiscalYear} health budget: ${formatPct(totals.utilisation)} spent to date`,
     basis,
     totals: { ...totals, releaseRate: totals.release_rate },
     quarter,
@@ -344,7 +343,7 @@ export function buildExecutiveSummary(input: {
     components,
     mdas,
     dataNotes: coverage.gaps,
-    pdfFilename: `Kano-Health-Budget-Summary-${issueMonthName}-${issue.year}.pdf`,
+    pdfFilename: `Kano-Health-Budget-Performance-Report-${issueMonthName}-${issue.year}.pdf`,
     quartersWithActuals: coverage.quarters_with_actuals,
     actualsLabel: label,
     partialQuarters: quarters.partial,
@@ -368,7 +367,7 @@ export function renderExecutiveSummaryEmail(
   const sent = returns.filter((r) => r.status !== "none").length;
 
   const body =
-    eyebrow(`Monthly summary · ${issueLabel}`) +
+    eyebrow(`Performance report · ${issueLabel}`) +
     heading(model.headline) +
     '<div style="height:8px;"></div>' +
     meterTiles([
@@ -377,15 +376,14 @@ export function renderExecutiveSummaryEmail(
       {
         label: `Q${quarter.quarter} returns`,
         value: `${sent} of ${returns.length}`,
-        sub: "MDAs have sent something",
-        color: sent < returns.length / 2 ? RED : undefined,
+        sub: "MDAs with entries",
       },
     ]) +
     '<div style="height:16px;"></div>' +
     (hasAttachment
       ? paragraph(
-          `The attached slides (<strong>${e(model.pdfFilename)}</strong>) show the year to date, ${e(quarterLabel)}${soFar}, and which MDAs still owe returns, ` +
-            "each with a button to email its desk officer. The detailed budget table is at the end.",
+          `The attached report (<strong>${e(model.pdfFilename)}</strong>) shows the year to date, ${e(quarterLabel)}${soFar}, and each MDA's budget performance and returns, ` +
+            "with a button to email its desk officers. The detailed tables are at the end.",
           { size: 14, color: "#1a1a1a" },
         )
       : "") +
