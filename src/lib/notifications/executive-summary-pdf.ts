@@ -29,11 +29,11 @@ const MUTED: RGB = [107, 114, 128];
 const LINE: RGB = [229, 231, 235];
 const CARD: RGB = [246, 247, 246];
 const GREEN_DARK: RGB = [14, 74, 37];
-/** Neutral status colours: facts, not warnings. */
-const BLUE: RGB = [37, 99, 160];
-const BLUE_TINT: RGB = [233, 241, 250];
-const SLATE: RGB = [100, 116, 139];
-const SLATE_TINT: RGB = [241, 243, 246];
+/** Semantic status colours, kept muted: the wording stays factual, the colour carries the signal. */
+const RED: RGB = [196, 64, 64];
+const RED_TINT: RGB = [252, 240, 240];
+const AMBER: RGB = [201, 128, 20];
+const AMBER_TINT: RGB = [253, 245, 230];
 
 /** 16:9 slide in points. */
 const W = 960;
@@ -42,9 +42,9 @@ const M = 56;
 
 const STATUS: Record<MdaReturn["status"], { colour: RGB; tint: RGB; label: string }> = {
   both: { colour: GREEN, tint: GREEN_TINT, label: "Funding and spending" },
-  funding_only: { colour: BLUE, tint: BLUE_TINT, label: "Funding only" },
-  expenditure_only: { colour: BLUE, tint: BLUE_TINT, label: "Spending only" },
-  none: { colour: SLATE, tint: SLATE_TINT, label: "No entries yet" },
+  funding_only: { colour: AMBER, tint: AMBER_TINT, label: "Funding only" },
+  expenditure_only: { colour: AMBER, tint: AMBER_TINT, label: "Spending only" },
+  none: { colour: RED, tint: RED_TINT, label: "No entries yet" },
 };
 
 /** A small filled dot, the status marker used in legends, tiles and cards. */
@@ -336,6 +336,8 @@ type Context = { doc: jsPDF; model: ExecutiveSummaryModel; quarterLabel: string;
 function coverSlide({ doc, model, quarterLabel, monthsLabel, soFar }: Context, reportsUrl: string) {
   const { totals, quarter, returns } = model;
   const entered = returns.filter((r) => r.status !== "none").length;
+  const enteredShare = returns.length ? entered / returns.length : 1;
+  const enteredTone: [RGB, RGB] = enteredShare >= 0.8 ? [GREEN, GREEN_TINT] : enteredShare >= 0.5 ? [AMBER, AMBER_TINT] : [RED, RED_TINT];
   const panel = 340;
 
   // Left: green panel with the seal and the title.
@@ -375,9 +377,9 @@ function coverSlide({ doc, model, quarterLabel, monthsLabel, soFar }: Context, r
     },
     {
       icon: "building",
-      tint: GREEN_TINT,
-      colour: GREEN,
-      draw: (nx, y) => put(doc, `${entered} of ${returns.length}`, nx, y, { size: 42, bold: true, color: GREEN }),
+      tint: enteredTone[1],
+      colour: enteredTone[0],
+      draw: (nx, y) => put(doc, `${entered} of ${returns.length}`, nx, y, { size: 42, bold: true, color: enteredTone[0] }),
       text: ["MDAs with entries", `for ${quarterLabel}`],
     },
   ];
@@ -495,8 +497,8 @@ function ytdFor(model: ExecutiveSummaryModel, r: MdaReturn): ExecutiveSummaryMda
 function legend(doc: jsPDF, returns: MdaReturn[], x: number, y: number) {
   const items: Array<{ colour: RGB; n: number; text: string }> = [
     { colour: GREEN, n: returns.filter((r) => r.status === "both").length, text: STATUS.both.label },
-    { colour: BLUE, n: returns.filter((r) => r.status === "funding_only" || r.status === "expenditure_only").length, text: "Funding or spending only" },
-    { colour: SLATE, n: returns.filter((r) => r.status === "none").length, text: STATUS.none.label },
+    { colour: AMBER, n: returns.filter((r) => r.status === "funding_only" || r.status === "expenditure_only").length, text: "Funding or spending only" },
+    { colour: RED, n: returns.filter((r) => r.status === "none").length, text: STATUS.none.label },
   ];
   let lx = x;
   items.forEach((l) => {
@@ -524,7 +526,7 @@ function submissionsSlide({ doc, model, quarterLabel, monthsLabel, soFar }: Cont
     const ytd = ytdFor(model, r);
     const x = M + (i % cols) * (tw + gap);
     const y = gridY + Math.floor(i / cols) * (th + gap);
-    card(doc, x, y, tw, th, CARD);
+    card(doc, x, y, tw, th, s.tint);
     doc.setFillColor(...s.colour);
     doc.roundedRect(x, y, tw, 4, 2, 2, "F");
     doc.rect(x, y + 2, tw, 2, "F");
@@ -572,7 +574,7 @@ function mdaCardSlides(ctx: Context) {
       const ytd = ytdFor(model, r);
       const x = M + (i % 2) * (cw + gap);
       const y = top + 4 + Math.floor(i / 2) * (ch + 8);
-      card(doc, x, y, cw, ch, CARD, s.colour);
+      card(doc, x, y, cw, ch, s.tint, s.colour);
       const hasEmail = r.contacts.length > 0;
       const name = mdaName(doc, r, cw - (hasEmail ? 140 : 40), 13);
       put(doc, name.text, x + 20, y + 25, { size: name.size, bold: true });
@@ -581,7 +583,7 @@ function mdaCardSlides(ctx: Context) {
       // Returns for the quarter.
       dot(doc, x + 24, y + 39, 3.5, s.colour);
       const returnsLine = fit(doc, `${quarterLabel}: ${returnsText(r, months)}`, cw - (hasEmail ? 150 : 60), 10, false);
-      put(doc, returnsLine.text, x + 33, y + 42.5, { size: returnsLine.size, semi: true, color: BODY });
+      put(doc, returnsLine.text, x + 33, y + 42.5, { size: returnsLine.size, semi: true, color: s.colour });
 
       // Two figure columns: year to date, and the quarter.
       const colW = (cw - 40) / 2;
