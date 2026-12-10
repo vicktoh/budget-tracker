@@ -82,7 +82,10 @@ function SiteFooter() {
         <div className="space-y-2">
           <p className="font-semibold text-white">For government staff</p>
           <p>MDA finance officers and reviewers record and check entries in the staff workspace.</p>
-          <Link className="underline underline-offset-2" href="/sign-in">Staff sign-in</Link>
+          <p className="flex flex-wrap gap-x-4 gap-y-1">
+            <Link className="underline underline-offset-2" href="/sign-in">Staff sign-in</Link>
+            <Link className="underline underline-offset-2" href="/privacy">Privacy policy</Link>
+          </p>
         </div>
       </div>
     </footer>
