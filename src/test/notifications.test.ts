@@ -237,8 +237,9 @@ describe("executive summary", () => {
   it("marks each MDA's funding and expenditure months in the quarter", () => {
     const partial = build(withEarlyQ3);
     expect(partial.returns.map((r) => [r.id, r.status, r.fundingMonths, r.expenditureMonths])).toEqual([
-      [fx.MDA_PHCMB, "none", [], []],
+      // Green to red: entries first, MDAs with none last.
       [fx.MDA_HEALTH, "expenditure_only", [], [8]],
+      [fx.MDA_PHCMB, "none", [], []],
     ]);
     expect(partial.quarter.spent).toBe(50_000);
   });

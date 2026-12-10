@@ -104,7 +104,7 @@ export type ExecutiveSummaryModel = {
   totals: { budget: number; released: number; spent: number; balance: number; utilisation: number | null; releaseRate: number | null };
   /** The quarter of the month just ended, on its own, up to that month. */
   quarter: { quarter: 1 | 2 | 3 | 4; year: number; months: number[]; released: number; spent: number; published: boolean };
-  /** Every MDA's returns for that quarter: none first, then partial, then both; larger budgets first. */
+  /** Every MDA's returns for that quarter: both first, then partial, then none; larger budgets first. */
   returns: MdaReturn[];
   mdaCount: number;
   upToDateCount: number;
@@ -183,7 +183,7 @@ function actualsLabel(complete: number[], partial: PartialQuarter[]): string {
   return complete.length ? `${quartersLabel(complete)} + ${part}` : part;
 }
 
-const STATUS_ORDER: Record<ReturnStatus, number> = { none: 0, funding_only: 1, expenditure_only: 1, both: 2 };
+const STATUS_ORDER: Record<ReturnStatus, number> = { both: 0, funding_only: 1, expenditure_only: 1, none: 2 };
 
 export function executiveSummaryDedupeKey(issueKey: string, userId: string): string {
   return `executive_summary:${issueKey}:${userId}`;
